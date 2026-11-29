@@ -26,6 +26,26 @@ class Setting extends Model
     }
 
     /**
+     * Dapatkan URL logo sekolah untuk kop dokumen cetak (Daftar Hadir, BAP, dll).
+     * Jika admin mengunggah logo di Pengaturan Ujian, gunakan logo tersebut.
+     * Jika tidak, gunakan logo sekolah default di public/images/logo/logo-sekolah.png.
+     * Fallback terakhir adalah logo Tut Wuri Handayani.
+     */
+    public static function getLogoSekolahUrl(): string
+    {
+        $path = static::get('logo_sekolah');
+        if ($path && \Illuminate\Support\Facades\Storage::disk('public')->exists($path)) {
+            return \Illuminate\Support\Facades\Storage::disk('public')->url($path);
+        }
+
+        if (file_exists(public_path('images/logo/logo-sekolah.png'))) {
+            return asset('images/logo/logo-sekolah.png');
+        }
+
+        return asset('images/logo/tut-wuri-handayani.png');
+    }
+
+    /**
      * Dapatkan data ketua ujian (User, Label, Nama, NIP) yang disesuaikan dengan jenis asesmen/ujian
      *
      * @param string|null $tipeUjian (asesmen_akhir_semester, asesmen_tengah_semester, asesmen_harian, atau kode SAS/STS/UH)

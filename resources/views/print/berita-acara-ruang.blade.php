@@ -280,7 +280,7 @@
         {{-- KOP HEADER --}}
         <div class="header-container">
             <div class="header-logo">
-                <img src="{{ asset('images/logo/tut-wuri-handayani.png') }}" alt="Tut Wuri Handayani" onerror="this.src='{{ asset('images/logo/logo-sekolah.png') }}'">
+                <img src="{{ \App\Models\Setting::getLogoSekolahUrl() }}" alt="Logo Sekolah" onerror="this.src='{{ asset('images/logo/logo-sekolah.png') }}'">
             </div>
             <div class="header-text">
                 <div class="title-main">BERITA ACARA PELAKSANAAN</div>
@@ -300,22 +300,14 @@
             <div class="bap-body">
                 <table class="bap-table">
                     <tr>
-                        <td class="bap-lbl">Username</td>
-                        <td class="bap-sep">:</td>
-                        <td class="bap-val">{{ $meta['username_sekolah'] }}</td>
-                    </tr>
-                    <tr>
                         <td class="bap-lbl">Sekolah/Madrasah</td>
                         <td class="bap-sep">:</td>
                         <td class="bap-val">{{ $meta['nama_sekolah'] }}</td>
                     </tr>
                     <tr>
-                        <td class="bap-lbl">ID Server</td>
+                        <td class="bap-lbl">Ruang Ujian</td>
                         <td class="bap-sep">:</td>
-                        <td class="bap-val">
-                            <span style="min-width: 180px; display: inline-block;">{{ $meta['id_server'] }}</span>
-                            <span style="margin-left: 20px;">Ruang : <strong>{{ strtoupper($meta['nama_ruang']) }}</strong></span>
-                        </td>
+                        <td class="bap-val"><strong>{{ strtoupper($meta['nama_ruang']) }}</strong></td>
                     </tr>
                     <tr>
                         <td class="bap-lbl">Sesi</td>
@@ -338,7 +330,7 @@
                         <td class="bap-val">{{ $meta['jumlah_tidak_hadir'] }}</td>
                     </tr>
                     <tr>
-                        <td class="bap-lbl">Username Tidak Mengerjakan</td>
+                        <td class="bap-lbl">Peserta Tidak Mengerjakan</td>
                         <td class="bap-sep">:</td>
                         <td class="bap-val">{{ $meta['username_tidak_hadir'] ?: '-' }}</td>
                     </tr>

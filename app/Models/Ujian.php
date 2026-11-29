@@ -74,14 +74,40 @@ class Ujian extends Model
         return $this->tipe_ujian === self::TIPE_AKHIR_SEMESTER;
     }
 
-    public function getTipeLabel(): string
+    public function getSemesterLabel(?\Carbon\CarbonInterface $date = null): string
     {
-        return match ($this->tipe_ujian) {
+        $d = $date ?: ($this->tanggal ?: now());
+        $month = (int) $d->format('n');
+        return ($month >= 7 && $month <= 12) ? 'Ganjil' : 'Genap';
+    }
+
+    public function getTahunPelajaran(?\Carbon\CarbonInterface $date = null): string
+    {
+        $d = $date ?: ($this->tanggal ?: now());
+        $year = (int) $d->format('Y');
+        $month = (int) $d->format('n');
+        if ($month >= 7) {
+            return $year . '/' . ($year + 1);
+        }
+        return ($year - 1) . '/' . $year;
+    }
+
+    public function getTipeLabel(?\Carbon\CarbonInterface $date = null): string
+    {
+        $semester = $this->getSemesterLabel($date);
+
+        $base = match ($this->tipe_ujian) {
             self::TIPE_AKHIR_SEMESTER, 'SAS', 'sas', 'pas', 'PAS' => 'Sumatif Akhir Semester (SAS)',
             self::TIPE_TENGAH_SEMESTER, 'STS', 'sts', 'pts', 'PTS' => 'Sumatif Tengah Semester (STS)',
             self::TIPE_ASESMEN_HARIAN, 'UH', 'uh', 'harian' => 'Ulangan Harian (UH)',
             default => !empty($this->tipe_ujian) ? ucwords(str_replace('_', ' ', $this->tipe_ujian)) : 'Sumatif Akhir Semester (SAS)',
         };
+
+        if (!str_contains(strtolower($base), 'ganjil') && !str_contains(strtolower($base), 'genap')) {
+            return "{$base} {$semester}";
+        }
+
+        return $base;
     }
 
     protected function casts(): array

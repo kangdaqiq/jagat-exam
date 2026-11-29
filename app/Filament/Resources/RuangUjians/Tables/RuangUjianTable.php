@@ -199,11 +199,11 @@ class RuangUjianTable
                             'jumlah_tidak_hadir' => $lastBap?->jumlah_tidak_hadir ?: 0,
                             'catatan' => $lastBap?->catatan ?: 'Pelaksanaan ujian berjalan tertib, aman, dan lancar tanpa kendala.',
                             'nama_pengawas' => $lastBap?->nama_pengawas ?: ($record->pengawas?->name ?: 'ATHIQ NUR AZIZAH'),
-                            'nip_pengawas' => $lastBap?->nip_pengawas ?: ($record->pengawas?->nip ?: '198705122010012004'),
-                            'nama_ketua_ujian' => $lastBap?->nama_ketua_ujian ?: 'Ahmad Daqiqi Syahrulloh, S.H.',
-                            'nip_ketua_ujian' => $lastBap?->nip_ketua_ujian ?: '198904152014021003',
-                            'nama_kepala_sekolah' => $lastBap?->nama_kepala_sekolah ?: 'Mahsun, M.Pd.',
-                            'nip_kepala_sekolah' => $lastBap?->nip_kepala_sekolah ?: '197508102005011008',
+                            'nip_pengawas' => (in_array($lastBap?->nip_pengawas, ['198705122010012004', '198001012005011001', '-'])) ? '' : ($lastBap?->nip_pengawas ?: ($record->pengawas?->nip ?: '')),
+                            'nama_ketua_ujian' => $lastBap?->nama_ketua_ujian ?: \App\Models\Setting::getKetuaUjianFor()['nama'],
+                            'nip_ketua_ujian' => $lastBap?->nip_ketua_ujian ?: \App\Models\Setting::getKetuaUjianFor()['nip'],
+                            'nama_kepala_sekolah' => $lastBap?->nama_kepala_sekolah ?: \App\Models\Setting::get('kepala_sekolah', 'Mahsun, M.Pd.'),
+                            'nip_kepala_sekolah' => $lastBap?->nip_kepala_sekolah ?: \App\Models\Setting::get('nip_kepala_sekolah', '197508102005011008'),
                         ];
                     })
                     ->form([

@@ -390,18 +390,36 @@ class JadwalRuang extends Model
 
     /**
      * Dapatkan label tipe ujian gabungan untuk agenda di jadwal ruangan ini
-     * Contoh: 'Sumatif Akhir Semester (SAS)', 'Sumatif Tengah Semester (STS)', 'Ulangan Harian (UH)'
+     * Contoh: 'Sumatif Akhir Semester (SAS) Ganjil', 'Sumatif Tengah Semester (STS) Genap'
      */
     public function getLabelTipeUjianAttribute(): string
     {
         $ujians = $this->getAllUjians();
+        $date = $this->tanggal ?: now();
+        $month = (int) $date->format('n');
+        $semester = ($month >= 7 && $month <= 12) ? 'Ganjil' : 'Genap';
+
         if ($ujians->isEmpty()) {
-            return $this->ujian ? $this->ujian->getTipeLabel() : 'Sumatif Akhir Semester (SAS)';
+            return $this->ujian ? $this->ujian->getTipeLabel($date) : "Sumatif Akhir Semester (SAS) {$semester}";
         }
 
-        $labels = $ujians->map(fn (Ujian $u) => $u->getTipeLabel())->filter()->unique()->values();
+        $labels = $ujians->map(fn (Ujian $u) => $u->getTipeLabel($date))->filter()->unique()->values();
 
-        return $labels->isNotEmpty() ? $labels->join(' / ') : 'Sumatif Akhir Semester (SAS)';
+        return $labels->isNotEmpty() ? $labels->join(' / ') : "Sumatif Akhir Semester (SAS) {$semester}";
+    }
+
+    /**
+     * Dapatkan format tahun pelajaran (contoh: 2026/2027) sesuai tanggal pelaksanaan sesi
+     */
+    public function getTahunPelajaran(): string
+    {
+        $date = $this->tanggal ?: now();
+        $year = (int) $date->format('Y');
+        $month = (int) $date->format('n');
+        if ($month >= 7) {
+            return $year . '/' . ($year + 1);
+        }
+        return ($year - 1) . '/' . $year;
     }
 
     public function pengawas(): BelongsTo

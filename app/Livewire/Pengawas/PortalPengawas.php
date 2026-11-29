@@ -472,6 +472,11 @@ class PortalPengawas extends Component
         $tipeUjian = $jr->getAllUjians()->first()?->tipe_ujian;
         $ketuaInfo = \App\Models\Setting::getKetuaUjianFor($tipeUjian);
 
+        $nipPengawas = $existingBap?->nip_pengawas;
+        if (in_array($nipPengawas, ['198001012005011001', '198705122010012004', '-'])) {
+            $nipPengawas = '';
+        }
+
         $this->bapJadwalRuangId = $jr->id;
         $this->bapForm = [
             'hari' => $existingBap?->hari ?: $hariIndo,
@@ -488,8 +493,8 @@ class PortalPengawas extends Component
                 ? implode(', ', $existingBap->usernames_tidak_hadir)
                 : implode(', ', $stats['usernames_tidak_hadir']),
             'catatan' => $existingBap?->catatan ?: 'Pelaksanaan ujian berlangsung tertib, aman, dan lancar tanpa kendala.',
-            'nama_pengawas' => $existingBap?->nama_pengawas ?: ($jr->pengawas?->name ?: Auth::user()?->name ?: '-'),
-            'nip_pengawas' => $existingBap?->nip_pengawas ?: ($jr->pengawas?->nip ?: Auth::user()?->nip ?: '-'),
+            'nama_pengawas' => $existingBap?->nama_pengawas ?: ($jr->pengawas?->name ?: ''),
+            'nip_pengawas' => $nipPengawas ?: ($jr->pengawas?->nip ?: ''),
             'nama_ketua_ujian' => $existingBap?->nama_ketua_ujian ?: $ketuaInfo['nama'],
             'nip_ketua_ujian' => $existingBap?->nip_ketua_ujian ?: $ketuaInfo['nip'],
             'nama_kepala_sekolah' => $existingBap?->nama_kepala_sekolah ?: \App\Models\Setting::get('kepala_sekolah', 'Mahsun, M.Pd.'),
@@ -523,6 +528,11 @@ class PortalPengawas extends Component
         $tidakHadir = max(0, (int) ($this->bapForm['jumlah_tidak_hadir'] ?? count($usernamesArr)));
         $hadir = max(0, (int) ($this->bapForm['jumlah_hadir'] ?? max(0, $seharusnya - $tidakHadir)));
 
+        $tglBap = $jr->tanggal ? \Illuminate\Support\Carbon::parse($jr->tanggal) : now();
+        $bulanBap = (int) $tglBap->format('n');
+        $tahunBap = (int) $tglBap->format('Y');
+        $tahunPelajaran = ($bulanBap >= 7) ? "{$tahunBap}/" . ($tahunBap + 1) : ($tahunBap - 1) . "/{$tahunBap}";
+
         BeritaAcara::updateOrCreate(
             ['jadwal_ruang_id' => $jr->id],
             [
@@ -533,9 +543,9 @@ class PortalPengawas extends Component
                 'waktu_mulai' => $this->bapForm['waktu_mulai'] ?? null,
                 'waktu_selesai' => $this->bapForm['waktu_selesai'] ?? null,
                 'nama_ujian' => $this->bapForm['nama_ujian'] ?? $jr->label_tipe_ujian,
-                'tahun_pelajaran' => now()->format('Y'),
+                'tahun_pelajaran' => $tahunPelajaran,
                 'username_sekolah' => 'K12130106',
-                'nama_sekolah' => 'SMKS ASSUNIYAH',
+                'nama_sekolah' => \App\Models\Setting::get('nama_sekolah', 'SMKS ASSUNIYAH'),
                 'id_server' => $jr->ruangUjian?->kode_ruang ? 'K12130106-' . strtoupper($jr->ruangUjian->kode_ruang) : 'K12130106-AJ9K',
                 'ruang' => $jr->ruangUjian?->nama_ruang ?: 'RUANG 1',
                 'sesi' => (string) ($this->bapForm['sesi'] ?? ($jr->sesi_ke ?: '1')),

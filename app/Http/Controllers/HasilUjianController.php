@@ -384,15 +384,24 @@ class HasilUjianController extends Controller
         $waktuMulai = $jadwalRuang?->waktu_mulai ? substr($jadwalRuang->waktu_mulai, 0, 5) : ($ujian?->waktu_mulai ? substr($ujian->waktu_mulai, 0, 5) : '07:30');
         $waktuSelesai = $jadwalRuang?->waktu_selesai ? substr($jadwalRuang->waktu_selesai, 0, 5) : ($ujian?->waktu_selesai ? substr($ujian->waktu_selesai, 0, 5) : '09:30');
 
+        $bulan = (int) $tanggalObj->format('n');
+        $tahun = (int) $tanggalObj->format('Y');
+        $semester = ($bulan >= 7 && $bulan <= 12) ? 'Ganjil' : 'Genap';
+        $tahunPelajaran = ($bulan >= 7) ? "{$tahun}/" . ($tahun + 1) : ($tahun - 1) . "/{$tahun}";
+
         $namaUjian = $request->input('nama_ujian');
         if (empty($namaUjian)) {
             if ($jadwalRuang) {
                 $namaUjian = $jadwalRuang->label_tipe_ujian;
             } elseif ($ujian) {
-                $namaUjian = $ujian->getTipeLabel();
+                $namaUjian = $ujian->getTipeLabel($tanggalObj);
             } else {
-                $namaUjian = 'Sumatif Akhir Semester (SAS)';
+                $namaUjian = "Sumatif Akhir Semester (SAS) {$semester}";
             }
+        }
+
+        if (!str_contains(strtolower($namaUjian), 'ganjil') && !str_contains(strtolower($namaUjian), 'genap')) {
+            $namaUjian .= " {$semester}";
         }
 
         // Deteksi jenis asesmen untuk menentukan jabatan ketua (Ketua SAS / Ketua STS / Ketua Ulangan Harian)
@@ -424,7 +433,7 @@ class HasilUjianController extends Controller
             'tanggal' => $request->input('tanggal', $tanggalObj->translatedFormat('d F Y')),
             'pukul' => $request->input('pukul', "{$waktuMulai}-{$waktuSelesai}"),
             'nama_ujian' => $namaUjian,
-            'tahun_pelajaran' => $request->input('tahun_pelajaran', '2026/2027'),
+            'tahun_pelajaran' => $request->input('tahun_pelajaran', $tahunPelajaran),
             'label_ketua' => $labelKetua,
             'nama_ketua' => $namaKetua,
             'nip_ketua' => $nipKetua,
@@ -519,6 +528,11 @@ class HasilUjianController extends Controller
             $usernamesStr = '-';
         }
 
+        $bulan = (int) $tanggalObj->format('n');
+        $tahun = (int) $tanggalObj->format('Y');
+        $semester = ($bulan >= 7 && $bulan <= 12) ? 'Ganjil' : 'Genap';
+        $tahunPelajaran = ($bulan >= 7) ? "{$tahun}/" . ($tahun + 1) : ($tahun - 1) . "/{$tahun}";
+
         $namaUjian = $request->input('nama_ujian');
         if (empty($namaUjian)) {
             if ($bap?->nama_ujian && !str_contains($bap->nama_ujian, ',')) {
@@ -526,10 +540,14 @@ class HasilUjianController extends Controller
             } elseif ($jadwalRuang) {
                 $namaUjian = $jadwalRuang->label_tipe_ujian;
             } elseif ($ujian) {
-                $namaUjian = $ujian->getTipeLabel();
+                $namaUjian = $ujian->getTipeLabel($tanggalObj);
             } else {
-                $namaUjian = 'Sumatif Akhir Semester (SAS)';
+                $namaUjian = "Sumatif Akhir Semester (SAS) {$semester}";
             }
+        }
+
+        if (!str_contains(strtolower($namaUjian), 'ganjil') && !str_contains(strtolower($namaUjian), 'genap')) {
+            $namaUjian .= " {$semester}";
         }
 
         // Deteksi jenis asesmen untuk berita acara
@@ -545,12 +563,24 @@ class HasilUjianController extends Controller
         }
         $ketuaInfo = \App\Models\Setting::getKetuaUjianFor($tipeUjian);
 
+        $nipPengawas = $request->input('nip_pengawas', $bap?->nip_pengawas ?: ($jadwalRuang?->pengawas?->nip ?: ($ruang?->pengawas?->nip ?: '')));
+        if (in_array($nipPengawas, ['198705122010012004', '198001012005011001', '-'])) {
+            $nipPengawas = '';
+        }
+
+        $rawTahunPelajaran = $request->input('tahun_pelajaran', $bap?->tahun_pelajaran);
+        if (empty($rawTahunPelajaran) || !str_contains($rawTahunPelajaran, '/')) {
+            $tahunPelajaranFinal = $tahunPelajaran;
+        } else {
+            $tahunPelajaranFinal = $rawTahunPelajaran;
+        }
+
         $meta = [
             'hari' => $request->input('hari', $hariIndonesia),
             'tanggal' => $tanggalObj,
             'bulan' => $tanggalObj->translatedFormat('F'),
             'tahun' => $tanggalObj->format('Y'),
-            'tahun_pelajaran' => $request->input('tahun_pelajaran', $bap?->tahun_pelajaran ?: '2026'),
+            'tahun_pelajaran' => $tahunPelajaranFinal,
             'nama_ujian' => $namaUjian,
             'waktu_mulai' => $waktuMulai,
             'waktu_selesai' => $waktuSelesai,
@@ -565,7 +595,7 @@ class HasilUjianController extends Controller
             'username_tidak_hadir' => $usernamesStr,
             'catatan' => $request->input('catatan', $bap?->catatan ?: 'Pelaksanaan ujian berlangsung tertib, aman, dan lancar tanpa kendala.'),
             'nama_pengawas' => $request->input('nama_pengawas', $bap?->nama_pengawas ?: ($jadwalRuang?->pengawas?->name ?: ($ruang?->pengawas?->name ?: 'ATHIQ NUR AZIZAH'))),
-            'nip_pengawas' => $request->input('nip_pengawas', $bap?->nip_pengawas ?: ($jadwalRuang?->pengawas?->nip ?: ($ruang?->pengawas?->nip ?: '198705122010012004'))),
+            'nip_pengawas' => $nipPengawas,
             'nama_ketua_ujian' => $request->input('nama_ketua_ujian', $bap?->nama_ketua_ujian ?: $ketuaInfo['nama']),
             'nip_ketua_ujian' => $request->input('nip_ketua_ujian', $bap?->nip_ketua_ujian ?: $ketuaInfo['nip']),
             'nama_kepala_sekolah' => $request->input('nama_kepala_sekolah', $bap?->nama_kepala_sekolah ?: \App\Models\Setting::get('kepala_sekolah', 'Mahsun, M.Pd.')),

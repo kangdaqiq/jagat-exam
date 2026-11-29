@@ -263,7 +263,7 @@
         {{-- KOP HEADER --}}
         <div class="header-container">
             <div class="header-logo">
-                <img src="{{ asset('images/logo/tut-wuri-handayani.png') }}" alt="Tut Wuri Handayani" onerror="this.src='{{ asset('images/logo/logo-sekolah.png') }}'">
+                <img src="{{ \App\Models\Setting::getLogoSekolahUrl() }}" alt="Logo Sekolah" onerror="this.src='{{ asset('images/logo/logo-sekolah.png') }}'">
             </div>
             <div class="header-text">
                 <div class="title-main">DAFTAR HADIR PESERTA</div>

@@ -6,6 +6,7 @@ use App\Models\Setting;
 use App\Models\User;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
@@ -48,6 +49,7 @@ class PengaturanUjian extends Page
         $defaultUserId = $defaultUser?->id ? (string) $defaultUser->id : null;
 
         $this->form->fill([
+            'logo_sekolah' => Setting::get('logo_sekolah'),
             'ketua_ujian_user_id' => Setting::get('ketua_ujian_user_id', $defaultUserId),
             'ketua_sas_user_id' => Setting::get('ketua_sas_user_id'),
             'ketua_sts_user_id' => Setting::get('ketua_sts_user_id'),
@@ -108,6 +110,15 @@ class PengaturanUjian extends Page
                     ->description('Data identitas sekolah yang tercantum pada dokumen cetak berita acara dan daftar hadir.')
                     ->icon(Heroicon::OutlinedAcademicCap)
                     ->schema([
+                        FileUpload::make('logo_sekolah')
+                            ->label('Logo Sekolah')
+                            ->image()
+                            ->disk('public')
+                            ->directory('logos')
+                            ->visibility('public')
+                            ->maxSize(2048)
+                            ->helperText('Upload logo sekolah (PNG/JPG, maks 2MB). Logo ini akan ditampilkan pada kop dokumen Daftar Hadir dan Berita Acara.'),
+
                         Grid::make(2)->schema([
                             TextInput::make('nama_sekolah')
                                 ->label('Nama Sekolah / Madrasah')

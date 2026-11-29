@@ -231,11 +231,11 @@ class JadwalRuangTable
                             'jumlah_tidak_hadir' => $existing?->jumlah_tidak_hadir ?? $stats['tidak_hadir'],
                             'catatan' => $existing?->catatan ?: ($record->catatan ?: 'Pelaksanaan ujian berjalan tertib, aman, dan lancar tanpa kendala.'),
                             'nama_pengawas' => $existing?->nama_pengawas ?: ($record->pengawas?->name ?: ''),
-                            'nip_pengawas' => $existing?->nip_pengawas ?: ($record->pengawas?->nip ?: ''),
-                            'nama_ketua_ujian' => $existing?->nama_ketua_ujian ?: 'Ahmad Daqiqi Syahrulloh, S.H.',
-                            'nip_ketua_ujian' => $existing?->nip_ketua_ujian ?: '198904152014021003',
-                            'nama_kepala_sekolah' => $existing?->nama_kepala_sekolah ?: 'Mahsun, M.Pd.',
-                            'nip_kepala_sekolah' => $existing?->nip_kepala_sekolah ?: '197508102005011008',
+                            'nip_pengawas' => (in_array($existing?->nip_pengawas, ['198705122010012004', '198001012005011001', '-'])) ? '' : ($existing?->nip_pengawas ?: ($record->pengawas?->nip ?: '')),
+                            'nama_ketua_ujian' => $existing?->nama_ketua_ujian ?: \App\Models\Setting::getKetuaUjianFor()['nama'],
+                            'nip_ketua_ujian' => $existing?->nip_ketua_ujian ?: \App\Models\Setting::getKetuaUjianFor()['nip'],
+                            'nama_kepala_sekolah' => $existing?->nama_kepala_sekolah ?: \App\Models\Setting::get('kepala_sekolah', 'Mahsun, M.Pd.'),
+                            'nip_kepala_sekolah' => $existing?->nip_kepala_sekolah ?: \App\Models\Setting::get('nip_kepala_sekolah', '197508102005011008'),
                         ];
                     })
                     ->form([
