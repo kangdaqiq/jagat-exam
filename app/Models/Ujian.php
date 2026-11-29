@@ -77,10 +77,10 @@ class Ujian extends Model
     public function getTipeLabel(): string
     {
         return match ($this->tipe_ujian) {
-            self::TIPE_ASESMEN_HARIAN => 'Asesmen Harian',
-            self::TIPE_TENGAH_SEMESTER => 'Tengah Semester (PTS/STS)',
-            self::TIPE_AKHIR_SEMESTER => 'Akhir Semester (PAS/SAS)',
-            default => 'Asesmen Harian',
+            self::TIPE_AKHIR_SEMESTER, 'SAS', 'sas', 'pas', 'PAS' => 'Sumatif Akhir Semester (SAS)',
+            self::TIPE_TENGAH_SEMESTER, 'STS', 'sts', 'pts', 'PTS' => 'Sumatif Tengah Semester (STS)',
+            self::TIPE_ASESMEN_HARIAN, 'UH', 'uh', 'harian' => 'Ulangan Harian (UH)',
+            default => !empty($this->tipe_ujian) ? ucwords(str_replace('_', ' ', $this->tipe_ujian)) : 'Sumatif Akhir Semester (SAS)',
         };
     }
 

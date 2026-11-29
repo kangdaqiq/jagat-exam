@@ -388,6 +388,22 @@ class JadwalRuang extends Model
         return $ujians->map(fn (Ujian $u) => $u->nama_ujian)->join(', ');
     }
 
+    /**
+     * Dapatkan label tipe ujian gabungan untuk agenda di jadwal ruangan ini
+     * Contoh: 'Sumatif Akhir Semester (SAS)', 'Sumatif Tengah Semester (STS)', 'Ulangan Harian (UH)'
+     */
+    public function getLabelTipeUjianAttribute(): string
+    {
+        $ujians = $this->getAllUjians();
+        if ($ujians->isEmpty()) {
+            return $this->ujian ? $this->ujian->getTipeLabel() : 'Sumatif Akhir Semester (SAS)';
+        }
+
+        $labels = $ujians->map(fn (Ujian $u) => $u->getTipeLabel())->filter()->unique()->values();
+
+        return $labels->isNotEmpty() ? $labels->join(' / ') : 'Sumatif Akhir Semester (SAS)';
+    }
+
     public function pengawas(): BelongsTo
     {
         return $this->belongsTo(User::class, 'pengawas_id');

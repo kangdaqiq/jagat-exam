@@ -469,10 +469,15 @@ class PortalPengawas extends Component
             0 => 'Minggu', 1 => 'Senin', 2 => 'Selasa', 3 => 'Rabu', 4 => 'Kamis', 5 => 'Jumat', 6 => 'Sabtu', default => 'Senin',
         };
 
+        $tipeUjian = $jr->getAllUjians()->first()?->tipe_ujian;
+        $ketuaInfo = \App\Models\Setting::getKetuaUjianFor($tipeUjian);
+
         $this->bapJadwalRuangId = $jr->id;
         $this->bapForm = [
             'hari' => $existingBap?->hari ?: $hariIndo,
-            'nama_ujian' => $existingBap?->nama_ujian ?: ($jr->daftar_nama_ujian ?: 'TES KEMAMPUAN AKADEMIK SMK'),
+            'nama_ujian' => ($existingBap?->nama_ujian && !str_contains($existingBap->nama_ujian, ','))
+                ? $existingBap->nama_ujian
+                : $jr->label_tipe_ujian,
             'sesi' => $existingBap?->sesi ?: (string) ($jr->sesi_ke ?: '1'),
             'waktu_mulai' => $existingBap?->waktu_mulai ?: ($jr->waktu_mulai ? substr((string) $jr->waktu_mulai, 0, 5) : '07:30'),
             'waktu_selesai' => $existingBap?->waktu_selesai ?: ($jr->waktu_selesai ? substr((string) $jr->waktu_selesai, 0, 5) : '09:30'),
@@ -485,10 +490,10 @@ class PortalPengawas extends Component
             'catatan' => $existingBap?->catatan ?: 'Pelaksanaan ujian berlangsung tertib, aman, dan lancar tanpa kendala.',
             'nama_pengawas' => $existingBap?->nama_pengawas ?: ($jr->pengawas?->name ?: Auth::user()?->name ?: '-'),
             'nip_pengawas' => $existingBap?->nip_pengawas ?: ($jr->pengawas?->nip ?: Auth::user()?->nip ?: '-'),
-            'nama_ketua_ujian' => $existingBap?->nama_ketua_ujian ?: 'Ahmad Daqiqi Syahrulloh, S.H.',
-            'nip_ketua_ujian' => $existingBap?->nip_ketua_ujian ?: '198904152014021003',
-            'nama_kepala_sekolah' => $existingBap?->nama_kepala_sekolah ?: 'Mahsun, M.Pd.',
-            'nip_kepala_sekolah' => $existingBap?->nip_kepala_sekolah ?: '197508102005011008',
+            'nama_ketua_ujian' => $existingBap?->nama_ketua_ujian ?: $ketuaInfo['nama'],
+            'nip_ketua_ujian' => $existingBap?->nip_ketua_ujian ?: $ketuaInfo['nip'],
+            'nama_kepala_sekolah' => $existingBap?->nama_kepala_sekolah ?: \App\Models\Setting::get('kepala_sekolah', 'Mahsun, M.Pd.'),
+            'nip_kepala_sekolah' => $existingBap?->nip_kepala_sekolah ?: \App\Models\Setting::get('nip_kepala_sekolah', '197508102005011008'),
         ];
     }
 
@@ -527,7 +532,7 @@ class PortalPengawas extends Component
                 'tanggal' => $jr->tanggal ?: now()->toDateString(),
                 'waktu_mulai' => $this->bapForm['waktu_mulai'] ?? null,
                 'waktu_selesai' => $this->bapForm['waktu_selesai'] ?? null,
-                'nama_ujian' => $this->bapForm['nama_ujian'] ?? $jr->daftar_nama_ujian,
+                'nama_ujian' => $this->bapForm['nama_ujian'] ?? $jr->label_tipe_ujian,
                 'tahun_pelajaran' => now()->format('Y'),
                 'username_sekolah' => 'K12130106',
                 'nama_sekolah' => 'SMKS ASSUNIYAH',

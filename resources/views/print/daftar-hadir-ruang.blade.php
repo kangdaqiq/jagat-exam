@@ -136,22 +136,32 @@
         table.hadir-table {
             width: 100%;
             border-collapse: collapse;
-            font-size: 11px;
+            font-size: 11.5px;
             margin-top: 4px;
+            table-layout: fixed;
         }
         table.hadir-table th, table.hadir-table td {
             border: 1px solid #000;
-            padding: 5px 6px;
+            padding: 6px 10px;
+            vertical-align: middle;
+            box-sizing: border-box;
+        }
+        table.hadir-table tr {
+            page-break-inside: avoid;
+        }
+        table.hadir-table tbody tr, table.hadir-table tbody td {
+            height: 42px;
         }
         table.hadir-table th {
             background-color: #d1d5db;
             font-weight: bold;
             text-align: center;
             font-size: 11px;
+            height: 32px;
         }
         .ttd-cell {
-            font-size: 10.5px;
-            height: 28px;
+            font-size: 11px;
+            height: 42px;
             vertical-align: middle;
         }
         .footer-container {
@@ -169,17 +179,6 @@
             width: 38%;
             text-align: center;
         }
-        .notes-title {
-            font-weight: bold;
-            font-style: italic;
-            margin-bottom: 2px;
-        }
-        .notes-list {
-            margin-left: 18px;
-            margin-bottom: 10px;
-            font-size: 10.5px;
-            line-height: 1.3;
-        }
         .stats-box-table {
             width: 100%;
             border: 1.5px solid #000;
@@ -193,7 +192,7 @@
         .ttd-grid {
             display: flex;
             justify-content: space-around;
-            margin-top: 40px;
+            margin-top: 5px;
         }
         .ttd-col {
             text-align: center;
@@ -276,49 +275,39 @@
         {{-- METADATA RUANGAN (2 KOLOM RAPI) --}}
         <table class="meta-table">
             <tr>
-                <td style="width: 140px; font-weight: bold;">KOTA/KABUPATEN</td>
+                <td style="width: 140px; font-weight: bold;">SEKOLAH/MADRASAH</td>
                 <td style="width: 10px;">:</td>
-                <td class="underline-val" style="width: 250px;">{{ $meta['kota'] }}</td>
-                <td style="width: 70px; padding-left: 20px; font-weight: bold;">KODE</td>
+                <td class="underline-val" style="width: 240px;">{{ $meta['sekolah'] }}</td>
+                <td style="width: 120px; padding-left: 30px; font-weight: bold;">NOMOR RUANG</td>
                 <td style="width: 10px;">:</td>
-                <td class="underline-val">{{ $meta['kode_kota'] }}</td>
-            </tr>
-            <tr>
-                <td style="font-weight: bold;">SEKOLAH/MADRASAH</td>
-                <td>:</td>
-                <td class="underline-val">{{ $meta['sekolah'] }}</td>
-                <td style="padding-left: 20px; font-weight: bold;">KODE</td>
-                <td>:</td>
-                <td class="underline-val">{{ $meta['kode_sekolah'] }}</td>
-            </tr>
-            <tr>
-                <td style="font-weight: bold;">ID SERVER / RUANG</td>
-                <td>:</td>
-                <td class="underline-val">{{ $meta['id_server'] }} / {{ strtoupper($meta['nama_ruang']) }}</td>
-                <td style="padding-left: 20px; font-weight: bold;">SESI</td>
-                <td>:</td>
-                <td class="underline-val">{{ $meta['sesi'] }}</td>
+                <td class="underline-val">{{ strtoupper($meta['nama_ruang']) }}</td>
             </tr>
             <tr>
                 <td style="font-weight: bold;">HARI</td>
                 <td>:</td>
                 <td class="underline-val">{{ $meta['hari'] }}</td>
-                <td colspan="3">
-                    <span style="font-weight: bold;">TANGGAL : </span> <span class="underline-inline">{{ $meta['tanggal'] }}</span>
-                    <span style="font-weight: bold; margin-left: 15px;">PUKUL : </span> <span class="underline-inline">{{ $meta['pukul'] }}</span>
-                </td>
+                <td style="padding-left: 30px; font-weight: bold;">SESI</td>
+                <td>:</td>
+                <td class="underline-val">{{ $meta['sesi'] }}</td>
+            </tr>
+            <tr>
+                <td style="font-weight: bold;">TANGGAL</td>
+                <td>:</td>
+                <td class="underline-val">{{ $meta['tanggal'] }}</td>
+                <td style="padding-left: 30px; font-weight: bold;">PUKUL</td>
+                <td>:</td>
+                <td class="underline-val">{{ $meta['pukul'] }}</td>
             </tr>
         </table>
 
-        {{-- TABEL DAFTAR HADIR: NOMOR, NIS, NAMA, TTD, KETERANGAN --}}
+        {{-- TABEL DAFTAR HADIR: NOMOR, NIS, NAMA, TTD --}}
         <table class="hadir-table">
             <thead>
                 <tr>
                     <th style="width: 38px;">No.</th>
-                    <th style="width: 120px;">NIS</th>
-                    <th>Nama Peserta</th>
-                    <th style="width: 230px;">Tanda Tangan</th>
-                    <th style="width: 110px;">Keterangan</th>
+                    <th style="width: 110px;">NIS</th>
+                    <th style="width: calc((100% - 148px) / 2);">Nama Peserta</th>
+                    <th style="width: calc((100% - 148px) / 2);">Tanda Tangan</th>
                 </tr>
             </thead>
             <tbody>
@@ -329,7 +318,7 @@
                         <td style="text-align: center; font-family: monospace; font-size: 11px;">
                             {{ $s->nis ?: ($s->user?->nip ?: '-') }}
                         </td>
-                        <td style="font-weight: 600;">{{ $s->nama }}</td>
+                        <td style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ $s->nama }}</td>
                         <td class="ttd-cell">
                             @if($num % 2 !== 0)
                                 <div style="text-align: left; padding-left: 8px;">
@@ -341,11 +330,10 @@
                                 </div>
                             @endif
                         </td>
-                        <td></td>
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="5" style="text-align: center; padding: 14px; font-style: italic; color: #64748b;">
+                        <td colspan="4" style="text-align: center; padding: 14px; font-style: italic; color: #64748b;">
                             Belum ada siswa yang ditempatkan di ruangan ini. Silakan atur penempatan peserta pada menu Ruang Ujian.
                         </td>
                     </tr>
@@ -356,13 +344,6 @@
         {{-- FOOTER CATATAN & TANDA TANGAN --}}
         <div class="footer-container">
             <div class="footer-left">
-                <div class="notes-title">Keterangan :</div>
-                <ol class="notes-list">
-                    <li>Dibuat rangkap 3 (tiga), masing-masing untuk sekolah, kota/kab dan Provinsi.</li>
-                    <li>Pengawas ruang menyilang Nama Peserta yang tidak hadir.</li>
-                    <li>Daftar hadir untuk pusat di upload melalui laman ujian.</li>
-                </ol>
-
                 <table class="stats-box-table">
                     <tr>
                         <td style="width: 240px;">Jumlah Peserta yang Seharusnya Hadir</td>
@@ -385,9 +366,9 @@
             <div class="footer-right">
                 <div class="ttd-grid">
                     <div class="ttd-col">
-                        <div style="font-weight: bold;">Proktor</div>
+                        <div style="font-weight: bold;">{{ $meta['label_ketua'] ?? 'Ketua Panitia Ujian' }}</div>
                         <div class="ttd-space"></div>
-                        <div>( {{ $meta['nama_proktor'] }} )</div>
+                        <div>( {{ $meta['nama_ketua'] ?? $meta['nama_proktor'] }} )</div>
                     </div>
                     <div class="ttd-col">
                         <div style="font-weight: bold;">Pengawas</div>

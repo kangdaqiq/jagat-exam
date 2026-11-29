@@ -384,10 +384,38 @@ class HasilUjianController extends Controller
         $waktuMulai = $jadwalRuang?->waktu_mulai ? substr($jadwalRuang->waktu_mulai, 0, 5) : ($ujian?->waktu_mulai ? substr($ujian->waktu_mulai, 0, 5) : '07:30');
         $waktuSelesai = $jadwalRuang?->waktu_selesai ? substr($jadwalRuang->waktu_selesai, 0, 5) : ($ujian?->waktu_selesai ? substr($ujian->waktu_selesai, 0, 5) : '09:30');
 
+        $namaUjian = $request->input('nama_ujian');
+        if (empty($namaUjian)) {
+            if ($jadwalRuang) {
+                $namaUjian = $jadwalRuang->label_tipe_ujian;
+            } elseif ($ujian) {
+                $namaUjian = $ujian->getTipeLabel();
+            } else {
+                $namaUjian = 'Sumatif Akhir Semester (SAS)';
+            }
+        }
+
+        // Deteksi jenis asesmen untuk menentukan jabatan ketua (Ketua SAS / Ketua STS / Ketua Ulangan Harian)
+        $tipeUjian = $jadwalRuang?->getAllUjians()->first()?->tipe_ujian ?: ($ujian?->tipe_ujian ?: null);
+        if (!$tipeUjian) {
+            if (str_contains($namaUjian, 'SAS')) {
+                $tipeUjian = \App\Models\Ujian::TIPE_AKHIR_SEMESTER;
+            } elseif (str_contains($namaUjian, 'STS')) {
+                $tipeUjian = \App\Models\Ujian::TIPE_TENGAH_SEMESTER;
+            } elseif (str_contains($namaUjian, 'UH') || str_contains($namaUjian, 'Harian')) {
+                $tipeUjian = \App\Models\Ujian::TIPE_ASESMEN_HARIAN;
+            }
+        }
+
+        $ketuaInfo = \App\Models\Setting::getKetuaUjianFor($tipeUjian);
+        $labelKetua = $request->input('label_ketua', $ketuaInfo['label']);
+        $namaKetua = $request->input('ketua', $request->input('nama_ketua_ujian', $ketuaInfo['nama']));
+        $nipKetua = $request->input('nip_ketua', $ketuaInfo['nip']);
+
         $meta = [
-            'kota' => $request->input('kota', 'KAB. TULANG BAWANG BARAT'),
+            'kota' => $request->input('kota', \App\Models\Setting::get('kota_kabupaten', 'KAB. TULANG BAWANG BARAT')),
             'kode_kota' => $request->input('kode_kota', '13'),
-            'sekolah' => $request->input('sekolah', 'SMKS ASSUNIYAH'),
+            'sekolah' => $request->input('sekolah', \App\Models\Setting::get('nama_sekolah', 'SMKS ASSUNIYAH')),
             'kode_sekolah' => $request->input('kode_sekolah', '0106'),
             'id_server' => $request->input('id_server', ($ruang?->kode_ruang ? 'K12130106-' . strtoupper($ruang->kode_ruang) : 'K12130106-AJ9K')),
             'nama_ruang' => $request->input('nama_ruang', $ruang?->nama_ruang ?: 'RUANG 1'),
@@ -395,8 +423,11 @@ class HasilUjianController extends Controller
             'hari' => $request->input('hari', $hariIndonesia),
             'tanggal' => $request->input('tanggal', $tanggalObj->translatedFormat('d F Y')),
             'pukul' => $request->input('pukul', "{$waktuMulai}-{$waktuSelesai}"),
-            'nama_ujian' => $request->input('nama_ujian', $jadwalRuang?->getAllUjians()->isNotEmpty() ? $jadwalRuang->daftar_nama_ujian : ($ujian?->nama_ujian ?: 'TES KEMAMPUAN AKADEMIK SMK')),
+            'nama_ujian' => $namaUjian,
             'tahun_pelajaran' => $request->input('tahun_pelajaran', '2026/2027'),
+            'label_ketua' => $labelKetua,
+            'nama_ketua' => $namaKetua,
+            'nip_ketua' => $nipKetua,
             'nama_proktor' => $request->input('proktor', $user->name),
             'nama_pengawas' => $request->input('pengawas', $jadwalRuang?->pengawas?->name ?: ($ruang?->pengawas?->name ?: 'ATHIQ NUR AZIZAH')),
         ];
@@ -488,17 +519,43 @@ class HasilUjianController extends Controller
             $usernamesStr = '-';
         }
 
+        $namaUjian = $request->input('nama_ujian');
+        if (empty($namaUjian)) {
+            if ($bap?->nama_ujian && !str_contains($bap->nama_ujian, ',')) {
+                $namaUjian = $bap->nama_ujian;
+            } elseif ($jadwalRuang) {
+                $namaUjian = $jadwalRuang->label_tipe_ujian;
+            } elseif ($ujian) {
+                $namaUjian = $ujian->getTipeLabel();
+            } else {
+                $namaUjian = 'Sumatif Akhir Semester (SAS)';
+            }
+        }
+
+        // Deteksi jenis asesmen untuk berita acara
+        $tipeUjian = $jadwalRuang?->getAllUjians()->first()?->tipe_ujian ?: ($ujian?->tipe_ujian ?: null);
+        if (!$tipeUjian) {
+            if (str_contains($namaUjian, 'SAS')) {
+                $tipeUjian = \App\Models\Ujian::TIPE_AKHIR_SEMESTER;
+            } elseif (str_contains($namaUjian, 'STS')) {
+                $tipeUjian = \App\Models\Ujian::TIPE_TENGAH_SEMESTER;
+            } elseif (str_contains($namaUjian, 'UH') || str_contains($namaUjian, 'Harian')) {
+                $tipeUjian = \App\Models\Ujian::TIPE_ASESMEN_HARIAN;
+            }
+        }
+        $ketuaInfo = \App\Models\Setting::getKetuaUjianFor($tipeUjian);
+
         $meta = [
             'hari' => $request->input('hari', $hariIndonesia),
             'tanggal' => $tanggalObj,
             'bulan' => $tanggalObj->translatedFormat('F'),
             'tahun' => $tanggalObj->format('Y'),
             'tahun_pelajaran' => $request->input('tahun_pelajaran', $bap?->tahun_pelajaran ?: '2026'),
-            'nama_ujian' => $request->input('nama_ujian', $bap?->nama_ujian ?: ($jadwalRuang?->getAllUjians()->isNotEmpty() ? $jadwalRuang->daftar_nama_ujian : ($ujian?->nama_ujian ?: 'TES KEMAMPUAN AKADEMIK SMK'))),
+            'nama_ujian' => $namaUjian,
             'waktu_mulai' => $waktuMulai,
             'waktu_selesai' => $waktuSelesai,
             'username_sekolah' => $request->input('username_sekolah', $bap?->username_sekolah ?: 'K12130106'),
-            'nama_sekolah' => $request->input('nama_sekolah', $bap?->nama_sekolah ?: 'SMKS ASSUNIYAH'),
+            'nama_sekolah' => $request->input('nama_sekolah', $bap?->nama_sekolah ?: \App\Models\Setting::get('nama_sekolah', 'SMKS ASSUNIYAH')),
             'id_server' => $request->input('id_server', $bap?->id_server ?: ($ruang?->kode_ruang ? 'K12130106-' . strtoupper($ruang->kode_ruang) : 'K12130106-AJ9K')),
             'nama_ruang' => $request->input('nama_ruang', $bap?->ruang ?: ($ruang?->nama_ruang ?: 'RUANG 1')),
             'sesi' => $request->input('sesi', $bap?->sesi ?: (string) ($jadwalRuang?->sesi_ke ?: '1')),
@@ -509,10 +566,10 @@ class HasilUjianController extends Controller
             'catatan' => $request->input('catatan', $bap?->catatan ?: 'Pelaksanaan ujian berlangsung tertib, aman, dan lancar tanpa kendala.'),
             'nama_pengawas' => $request->input('nama_pengawas', $bap?->nama_pengawas ?: ($jadwalRuang?->pengawas?->name ?: ($ruang?->pengawas?->name ?: 'ATHIQ NUR AZIZAH'))),
             'nip_pengawas' => $request->input('nip_pengawas', $bap?->nip_pengawas ?: ($jadwalRuang?->pengawas?->nip ?: ($ruang?->pengawas?->nip ?: '198705122010012004'))),
-            'nama_ketua_ujian' => $request->input('nama_ketua_ujian', $bap?->nama_ketua_ujian ?: 'Ahmad Daqiqi Syahrulloh, S.H.'),
-            'nip_ketua_ujian' => $request->input('nip_ketua_ujian', $bap?->nip_ketua_ujian ?: '198904152014021003'),
-            'nama_kepala_sekolah' => $request->input('nama_kepala_sekolah', $bap?->nama_kepala_sekolah ?: 'Mahsun, M.Pd.'),
-            'nip_kepala_sekolah' => $request->input('nip_kepala_sekolah', $bap?->nip_kepala_sekolah ?: '197508102005011008'),
+            'nama_ketua_ujian' => $request->input('nama_ketua_ujian', $bap?->nama_ketua_ujian ?: $ketuaInfo['nama']),
+            'nip_ketua_ujian' => $request->input('nip_ketua_ujian', $bap?->nip_ketua_ujian ?: $ketuaInfo['nip']),
+            'nama_kepala_sekolah' => $request->input('nama_kepala_sekolah', $bap?->nama_kepala_sekolah ?: \App\Models\Setting::get('kepala_sekolah', 'Mahsun, M.Pd.')),
+            'nip_kepala_sekolah' => $request->input('nip_kepala_sekolah', $bap?->nip_kepala_sekolah ?: \App\Models\Setting::get('nip_kepala_sekolah', '197508102005011008')),
         ];
 
         $daftarJadwal = $ruang
