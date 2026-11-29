@@ -1326,6 +1326,209 @@ PROMPT;
     }
 
     /**
+     * Audit akurasi kunci jawaban butir soal menggunakan AI (Gemini).
+     * Mengecek apakah kunci saat ini sudah tepat atau kurang tepat/meragukan.
+     * Mendukung pemrosesan masal (batch) dalam potongan chunk.
+     *
+     * @param array<int, array{id: int, nomor_urut: int, tipe_soal: string, pertanyaan: string, opsi?: array, kunci_saat_ini?: string, kunci_isian?: string}> $soalsData
+     * @param array $params
+     * @return array<int, array{id: int, nomor_urut: int, status: string, is_correct: bool, kunci_saat_ini: string, saran_kunci: ?string, alasan: string}>
+     */
+    public function auditKunciJawaban(array $soalsData, array $params = []): array
+    {
+        if (empty($soalsData)) {
+            return [];
+        }
+
+        $apiKey = $params['apiKey'] ?? ($params['api_key'] ?? null);
+        $provider = $params['provider'] ?? config('ai.provider', 'gemini');
+        $model = $params['model'] ?? config('ai.gemini.model', 'gemini-3.1-flash-lite');
+        $mapel = $params['mapel'] ?? '';
+        $kelas = $params['kelas'] ?? '';
+
+        if (app()->environment('testing')) {
+            return $this->generateMockAuditResults($soalsData);
+        }
+
+        // Pecah dalam chunk berisi maksimal 15 butir soal agar prompt tidak terlalu panjang dan handal
+        $chunks = array_chunk($soalsData, 15);
+        $allResults = [];
+
+        foreach ($chunks as $chunkSoals) {
+            $chunkResult = $this->auditKunciJawabanChunk($chunkSoals, [
+                'apiKey' => $apiKey,
+                'provider' => $provider,
+                'model' => $model,
+                'mapel' => $mapel,
+                'kelas' => $kelas,
+            ]);
+
+            foreach ($chunkResult as $item) {
+                $allResults[] = $item;
+            }
+        }
+
+        return $allResults;
+    }
+
+    /**
+     * Audit satu chunk butir soal (maksimal 15 butir) ke AI dengan proteksi failover
+     */
+    protected function auditKunciJawabanChunk(array $chunkSoals, array $params): array
+    {
+        $keys = $this->getGeminiApiKeys($params['apiKey'] ?? null);
+        if (empty($keys)) {
+            throw new \Exception("API Key Gemini belum disetel. Silakan isi API Key pada pengaturan atau .env.");
+        }
+
+        return $this->withKeyFailover($keys, function (string $activeKey) use ($chunkSoals, $params) {
+            return $this->callGeminiAuditChunk($activeKey, $chunkSoals, $params);
+        });
+    }
+
+    /**
+     * Memanggil Gemini untuk mengaudit kunci jawaban pada kumpulan butir soal
+     */
+    protected function callGeminiAuditChunk(string $apiKey, array $chunkSoals, array $params): array
+    {
+        $primaryModel = $params['model'] ?? config('ai.gemini.model', 'gemini-3.1-flash-lite');
+        $baseUrl = config('ai.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta');
+        $candidateModels = $this->buildOrderedCandidateModels($primaryModel);
+
+        $systemPrompt = "Anda adalah auditor pedagogik dan spesialis asesmen kurikulum.\n"
+            . "Tugas Anda adalah memeriksa apakah KUNCI JAWABAN yang ditentukan guru pada setiap butir soal sudah benar secara keilmuan/konseptual atau kurang tepat/meragukan.\n\n"
+            . "ATURAN AUDIT KUNCI JAWABAN:\n"
+            . "1. Bersikaplah objektif, teliti, dan profesional.\n"
+            . "2. Jika kunci jawaban guru SUDAH BENAR dan paling tepat:\n"
+            . "   - status: 'valid'\n"
+            . "   - is_correct: true\n"
+            . "   - saran_kunci: null\n"
+            . "   - alasan: 'Kunci jawaban sudah tepat dan sesuai konsep materi.'\n"
+            . "3. Jika kunci jawaban guru KURANG TEPAT, SALAH, atau MERAGUKAN (ada opsi lain yang jelas lebih benar):\n"
+            . "   - status: 'warning'\n"
+            . "   - is_correct: false\n"
+            . "   - saran_kunci: tuliskan label opsi yang seharusnya benar (contoh: 'C' atau 'A, C' untuk kompleks)\n"
+            . "   - alasan: penjelasan ringkas (1-3 kalimat) dalam bahasa Indonesia yang santun tentang mengapa kunci guru saat ini kurang tepat dan mengapa opsi saran lebih benar.\n"
+            . "4. JANGAN mengubah pertanyaan atau teks opsi. Fokus murni mengevaluasi kecocokan pertanyaan dengan kunci jawaban terpilih.\n"
+            . "5. KELUARKAN HANYA JSON array murni tanpa markdown lain.";
+
+        $userPrompt = "Mata Pelajaran: " . ($params['mapel'] ?: 'Umum') . "\n";
+        if (!empty($params['kelas'])) {
+            $userPrompt .= "Tingkat Kelas: {$params['kelas']}\n";
+        }
+        $userPrompt .= "\nPeriksalah kunci jawaban untuk butir-butir soal berikut:\n\n";
+
+        foreach ($chunkSoals as $s) {
+            $userPrompt .= "--- SOAL ID: {$s['id']} | NO. {$s['nomor_urut']} ({$s['tipe_soal']}) ---\n";
+            $userPrompt .= "Pertanyaan: " . strip_tags($s['pertanyaan']) . "\n";
+            if (!empty($s['opsi'])) {
+                $userPrompt .= "Opsi Pilihan:\n";
+                foreach ($s['opsi'] as $o) {
+                    $isKunci = !empty($o['is_benar']) ? " [KUNCI GURU]" : "";
+                    $userPrompt .= "  - {$o['label']}. " . strip_tags($o['teks']) . "{$isKunci}\n";
+                }
+            }
+            if (!empty($s['kunci_isian'])) {
+                $userPrompt .= "Kunci Isian Guru: {$s['kunci_isian']}\n";
+            }
+            $userPrompt .= "Kunci Terpilih Saat Ini: " . ($s['kunci_saat_ini'] ?? '-') . "\n\n";
+        }
+
+        $userPrompt .= "Berikan penilaian JSON array:\n"
+            . "[\n"
+            . "  {\n"
+            . "    \"id\": int,\n"
+            . "    \"nomor_urut\": int,\n"
+            . "    \"status\": \"valid\" | \"warning\",\n"
+            . "    \"is_correct\": boolean,\n"
+            . "    \"kunci_saat_ini\": string,\n"
+            . "    \"saran_kunci\": string | null,\n"
+            . "    \"alasan\": string\n"
+            . "  }\n"
+            . "]";
+
+        $payload = [
+            'contents' => [
+                [
+                    'role' => 'user',
+                    'parts' => [
+                        ['text' => $systemPrompt . "\n\n" . $userPrompt]
+                    ]
+                ]
+            ],
+            'generationConfig' => [
+                'temperature' => 0.2,
+                'responseMimeType' => 'application/json',
+                'maxOutputTokens' => 8192,
+            ],
+        ];
+
+        $lastError = null;
+
+        foreach ($candidateModels as $model) {
+            $url = "{$baseUrl}/models/{$model}:generateContent?key={$apiKey}";
+            try {
+                $response = \Illuminate\Support\Facades\Http::timeout(60)->post($url, $payload);
+                if (!$response->successful()) {
+                    $this->markModelBusy($model);
+                    $lastError = $response->json('error.message') ?? $response->body();
+                    continue;
+                }
+
+                $rawJson = $response->json('candidates.0.content.parts.0.text');
+                if (empty($rawJson)) {
+                    $lastError = 'Respons teks dari Gemini kosong.';
+                    continue;
+                }
+
+                $parsed = $this->parseJsonResponse($rawJson);
+                if (is_array($parsed)) {
+                    $normalized = [];
+                    foreach ($parsed as $item) {
+                        if (!is_array($item)) continue;
+                        $isCorr = (bool) ($item['is_correct'] ?? (($item['status'] ?? '') === 'valid'));
+                        $normalized[] = [
+                            'id' => (int) ($item['id'] ?? 0),
+                            'nomor_urut' => (int) ($item['nomor_urut'] ?? 0),
+                            'status' => $isCorr ? 'valid' : 'warning',
+                            'is_correct' => $isCorr,
+                            'kunci_saat_ini' => (string) ($item['kunci_saat_ini'] ?? ''),
+                            'saran_kunci' => !$isCorr && !empty($item['saran_kunci']) ? (string) $item['saran_kunci'] : null,
+                            'alasan' => (string) ($item['alasan'] ?? 'Evaluasi otomatis AI.'),
+                        ];
+                    }
+                    return $normalized;
+                }
+            } catch (\Throwable $e) {
+                $lastError = $e->getMessage();
+            }
+        }
+
+        throw new \Exception("Gagal mengaudit kunci jawaban via Gemini: " . ($lastError ?: 'Koneksi gagal'));
+    }
+
+    /**
+     * Mock hasil audit untuk environment testing
+     */
+    protected function generateMockAuditResults(array $chunkSoals): array
+    {
+        $res = [];
+        foreach ($chunkSoals as $s) {
+            $hasKey = !empty($s['kunci_saat_ini']) && $s['kunci_saat_ini'] !== '-';
+            $res[] = [
+                'id' => (int) ($s['id'] ?? 0),
+                'nomor_urut' => (int) ($s['nomor_urut'] ?? 0),
+                'status' => $hasKey ? 'valid' : 'warning',
+                'is_correct' => $hasKey,
+                'kunci_saat_ini' => (string) ($s['kunci_saat_ini'] ?? '-'),
+                'saran_kunci' => $hasKey ? null : 'A',
+                'alasan' => $hasKey ? 'Kunci jawaban sudah tepat.' : 'Soal belum memiliki kunci jawaban yang valid.',
+            ];
+        }
+        return $res;
+    }
+
+    /**
      * Generate pembahasan mendalam untuk butir soal yang sudah ada
      */
     public function generatePembahasan(string $pertanyaan, array $opsi = [], ?string $apiKey = null, string $provider = 'gemini', ?string $model = null): string

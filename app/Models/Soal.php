@@ -28,6 +28,7 @@ class Soal extends Model
         'kunci_isian',
         'rubrik_essay',
         'pembahasan',
+        'ai_warning',
     ];
 
     protected function casts(): array
@@ -37,6 +38,7 @@ class Soal extends Model
             'audio_max_play' => 'integer',
             'nomor_urut' => 'integer',
             'bobot_nilai' => 'decimal:2',
+            'ai_warning' => 'array',
         ];
     }
 

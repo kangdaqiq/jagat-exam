@@ -80,6 +80,16 @@ class EditBankSoal extends Page
     public bool $is_parsing_text = false;
     public bool $has_parsed = false;
 
+    // AI Answer Audit Properties
+    public bool $is_auditing_answers = false;
+    public bool $showAuditModal = false;
+    public array $auditResults = [];
+    public array $auditSummary = [
+        'total' => 0,
+        'valid' => 0,
+        'warning' => 0,
+    ];
+
 
     public function mount(int | string $record): void
     {
@@ -923,6 +933,314 @@ class EditBankSoal extends Page
         $this->has_parsed = false;
         $this->parsed_soals_preview = [];
         $this->raw_text_input = '';
+    }
+
+    public function openAuditModal(): void
+    {
+        $this->showAuditModal = true;
+    }
+
+    public function closeAuditModal(): void
+    {
+        $this->showAuditModal = false;
+    }
+
+    /**
+     * Audit seluruh kunci jawaban butir soal secara masal menggunakan AI
+     */
+    public function auditAllKunciJawaban(): void
+    {
+        $this->is_auditing_answers = true;
+
+        try {
+            $soals = $this->record->soals()->with('opsiJawabans')->orderBy('nomor_urut', 'asc')->get();
+            if ($soals->isEmpty()) {
+                Notification::make()
+                    ->title('Belum Ada Butir Soal')
+                    ->body('Tambahkan butir soal terlebih dahulu untuk diperiksa kuncinya.')
+                    ->warning()
+                    ->send();
+                $this->is_auditing_answers = false;
+                return;
+            }
+
+            // Simpan perubahan form saat ini dulu jika ada
+            if ($this->selectedSoalId) {
+                $this->simpanSoal(false, true);
+            }
+
+            $soalsData = [];
+            foreach ($soals as $s) {
+                $opsiList = [];
+                $kunciGuru = [];
+                foreach ($s->opsiJawabans as $o) {
+                    $opsiList[] = [
+                        'id' => $o->id,
+                        'label' => $o->label,
+                        'teks' => strip_tags($o->teks_opsi ?? ''),
+                        'is_benar' => (bool) $o->is_jawaban_benar,
+                    ];
+                    if ($o->is_jawaban_benar) {
+                        $kunciGuru[] = $o->label ?: "Opsi #{$o->nomor_urut}";
+                    }
+                }
+
+                $kunciSaatIniStr = implode(', ', $kunciGuru);
+                if (empty($kunciSaatIniStr) && in_array($s->tipe_soal, ['isian', 'essay'])) {
+                    $kunciSaatIniStr = $s->kunci_isian ?: '-';
+                }
+
+                $soalsData[] = [
+                    'id' => $s->id,
+                    'nomor_urut' => $s->nomor_urut,
+                    'tipe_soal' => $s->tipe_soal,
+                    'pertanyaan' => strip_tags($s->pertanyaan ?? ''),
+                    'opsi' => $opsiList,
+                    'kunci_saat_ini' => $kunciSaatIniStr ?: '-',
+                    'kunci_isian' => $s->kunci_isian,
+                ];
+            }
+
+            $aiService = app(\App\Services\AiQuestionService::class);
+            $results = $aiService->auditKunciJawaban($soalsData, [
+                'apiKey' => $this->ai_api_key ?: null,
+                'model' => $this->ai_model ?: config('ai.gemini.model', 'gemini-3.1-flash-lite'),
+                'mapel' => $this->record->mapel?->nama_mapel,
+                'kelas' => $this->record->nama_kelas,
+            ]);
+
+            $validCount = 0;
+            $warningCount = 0;
+            $resultsById = collect($results)->keyBy('id');
+
+            foreach ($soals as $soal) {
+                $eval = $resultsById->get($soal->id);
+                if ($eval) {
+                    if (!$eval['is_correct'] || $eval['status'] === 'warning') {
+                        $warningCount++;
+                        $soal->update([
+                            'ai_warning' => [
+                                'status' => 'warning',
+                                'kunci_saat_ini' => $eval['kunci_saat_ini'] ?: '-',
+                                'saran_kunci' => $eval['saran_kunci'] ?: null,
+                                'alasan' => $eval['alasan'] ?: 'Kunci jawaban terindikasi kurang tepat menurut analisis AI.',
+                                'checked_at' => now()->toDateTimeString(),
+                            ],
+                        ]);
+                    } else {
+                        $validCount++;
+                        if ($soal->ai_warning) {
+                            $soal->update(['ai_warning' => null]);
+                        }
+                    }
+                }
+            }
+
+            $this->auditSummary = [
+                'total' => count($soals),
+                'valid' => $validCount,
+                'warning' => $warningCount,
+            ];
+            $this->auditResults = $results;
+            $this->showAuditModal = true;
+
+            // Refresh soal aktif
+            if ($this->selectedSoalId) {
+                $this->selectSoal($this->selectedSoalId, false);
+            }
+
+            if ($warningCount === 0) {
+                Notification::make()
+                    ->title('Seluruh Kunci Jawaban Valid! 🎉')
+                    ->body("AI telah memeriksa {$validCount} butir soal dan seluruh kunci jawaban sudah tepat.")
+                    ->success()
+                    ->send();
+            } else {
+                Notification::make()
+                    ->title("Audit Selesai: {$warningCount} Butir Perlu Ditinjau ⚠️")
+                    ->body("Tanda peringatan telah disematkan pada butir soal terkait. Kunci asli Anda tidak diganti otomatis.")
+                    ->warning()
+                    ->send();
+            }
+
+        } catch (\Throwable $e) {
+            Notification::make()
+                ->title('Gagal Melakukan Audit Kunci Jawaban')
+                ->body($e->getMessage())
+                ->danger()
+                ->send();
+        } finally {
+            $this->is_auditing_answers = false;
+        }
+    }
+
+    /**
+     * Audit kunci jawaban untuk 1 butir soal tertentu
+     */
+    public function auditSingleSoal(?int $soalId = null): void
+    {
+        $id = $soalId ?: $this->selectedSoalId;
+        if (!$id) return;
+
+        $soal = $this->record->soals()->with('opsiJawabans')->find($id);
+        if (!$soal) return;
+
+        $this->simpanSoal(false, true);
+        $soal->refresh();
+
+        $opsiList = [];
+        $kunciGuru = [];
+        foreach ($soal->opsiJawabans as $o) {
+            $opsiList[] = [
+                'id' => $o->id,
+                'label' => $o->label,
+                'teks' => strip_tags($o->teks_opsi ?? ''),
+                'is_benar' => (bool) $o->is_jawaban_benar,
+            ];
+            if ($o->is_jawaban_benar) {
+                $kunciGuru[] = $o->label ?: "Opsi #{$o->nomor_urut}";
+            }
+        }
+
+        $soalData = [[
+            'id' => $soal->id,
+            'nomor_urut' => $soal->nomor_urut,
+            'tipe_soal' => $soal->tipe_soal,
+            'pertanyaan' => strip_tags($soal->pertanyaan ?? ''),
+            'opsi' => $opsiList,
+            'kunci_saat_ini' => implode(', ', $kunciGuru) ?: ($soal->kunci_isian ?: '-'),
+            'kunci_isian' => $soal->kunci_isian,
+        ]];
+
+        try {
+            $aiService = app(\App\Services\AiQuestionService::class);
+            $results = $aiService->auditKunciJawaban($soalData, [
+                'apiKey' => $this->ai_api_key ?: null,
+                'model' => $this->ai_model ?: config('ai.gemini.model', 'gemini-3.1-flash-lite'),
+                'mapel' => $this->record->mapel?->nama_mapel,
+                'kelas' => $this->record->nama_kelas,
+            ]);
+
+            $eval = $results[0] ?? null;
+            if ($eval) {
+                if (!$eval['is_correct'] || $eval['status'] === 'warning') {
+                    $soal->update([
+                        'ai_warning' => [
+                            'status' => 'warning',
+                            'kunci_saat_ini' => $eval['kunci_saat_ini'] ?: '-',
+                            'saran_kunci' => $eval['saran_kunci'] ?: null,
+                            'alasan' => $eval['alasan'] ?: 'Kunci jawaban terindikasi kurang tepat menurut analisis AI.',
+                            'checked_at' => now()->toDateTimeString(),
+                        ],
+                    ]);
+
+                    $this->selectSoal($id, false);
+
+                    Notification::make()
+                        ->title("Peringatan AI Soal No. {$soal->nomor_urut} ⚠️")
+                        ->body("Kunci saat ini ({$eval['kunci_saat_ini']}) diragukan. Saran AI: " . ($eval['saran_kunci'] ?: 'Tinjau kembali') . ". Kunci asli tidak diganti otomatis.")
+                        ->warning()
+                        ->send();
+                } else {
+                    $soal->update(['ai_warning' => null]);
+                    $this->selectSoal($id, false);
+
+                    Notification::make()
+                        ->title("Kunci Soal No. {$soal->nomor_urut} Valid! ✅")
+                        ->body("AI memverifikasi bahwa kunci jawaban sudah tepat sesuai konsep materi.")
+                        ->success()
+                        ->send();
+                }
+            }
+        } catch (\Throwable $e) {
+            Notification::make()
+                ->title('Gagal Mengecek Kunci Soal')
+                ->body($e->getMessage())
+                ->danger()
+                ->send();
+        }
+    }
+
+    /**
+     * Terapkan kunci jawaban yang disarankan oleh AI (1-klik konfirmasi guru)
+     */
+    public function terapkanSaranAi(int $soalId): void
+    {
+        $soal = $this->record->soals()->with('opsiJawabans')->find($soalId);
+        if (!$soal || empty($soal->ai_warning['saran_kunci'])) {
+            return;
+        }
+
+        $saran = trim($soal->ai_warning['saran_kunci']);
+
+        if (in_array($soal->tipe_soal, ['pilihan_ganda', 'benar_salah'])) {
+            foreach ($soal->opsiJawabans as $opsi) {
+                $isMatch = (strtoupper(trim($opsi->label)) === strtoupper($saran));
+                $opsi->update(['is_jawaban_benar' => $isMatch]);
+            }
+        } elseif ($soal->tipe_soal === 'pg_kompleks') {
+            $saranLabels = array_map('trim', explode(',', strtoupper($saran)));
+            foreach ($soal->opsiJawabans as $opsi) {
+                $isMatch = in_array(strtoupper(trim($opsi->label)), $saranLabels);
+                $opsi->update(['is_jawaban_benar' => $isMatch]);
+            }
+        } elseif (in_array($soal->tipe_soal, ['isian', 'essay'])) {
+            $soal->update(['kunci_isian' => $saran]);
+        }
+
+        // Hapus peringatan AI setelah kunci disesuaikan
+        $soal->update(['ai_warning' => null]);
+
+        if ($this->selectedSoalId === $soalId) {
+            $this->selectSoal($soalId, false);
+        }
+
+        Notification::make()
+            ->title("Kunci Jawaban Soal No. {$soal->nomor_urut} Berhasil Disesuaikan")
+            ->body("Kunci jawaban telah diubah menjadi: Opsi {$saran}. Tanda peringatan telah dihilangkan.")
+            ->success()
+            ->send();
+    }
+
+    /**
+     * Abaikan saran AI dan bersihkan peringatan (pertahankan kunci asli guru)
+     */
+    public function abaikanPeringatanAi(int $soalId): void
+    {
+        $soal = $this->record->soals()->find($soalId);
+        if (!$soal) return;
+
+        $soal->update(['ai_warning' => null]);
+
+        if ($this->selectedSoalId === $soalId) {
+            $this->selectSoal($soalId, false);
+        }
+
+        Notification::make()
+            ->title("Peringatan AI Diabaikan")
+            ->body("Kunci jawaban asli guru pada Soal No. {$soal->nomor_urut} tetap dipertahankan.")
+            ->info()
+            ->send();
+    }
+
+    /**
+     * Bersihkan seluruh peringatan AI pada paket bank soal ini
+     */
+    public function bersihkanSemuaPeringatanAi(): void
+    {
+        $this->record->soals()->update(['ai_warning' => null]);
+
+        if ($this->selectedSoalId) {
+            $this->selectSoal($this->selectedSoalId, false);
+        }
+
+        $this->showAuditModal = false;
+
+        Notification::make()
+            ->title('Seluruh Peringatan AI Berhasil Dibersihkan')
+            ->body('Semua tanda peringatan kunci jawaban telah dihapus.')
+            ->success()
+            ->send();
     }
 
 

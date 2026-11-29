@@ -112,6 +112,43 @@
                     <span>Generate Soal AI</span>
                 </button>
 
+                {{-- Tombol Cek Kunci Jawaban Masal dengan AI --}}
+                <button
+                    type="button"
+                    wire:click="auditAllKunciJawaban"
+                    wire:loading.attr="disabled"
+                    class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg text-white shadow-sm transition hover:opacity-95 cursor-pointer"
+                    style="background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%); color: #ffffff;"
+                    title="Periksa akurasi seluruh kunci jawaban lewat AI (Jawaban tidak langsung diubah, hanya diberi tanda peringatan jika ada yang kurang tepat)"
+                >
+                    <svg wire:loading.remove wire:target="auditAllKunciJawaban" width="15" height="15" class="w-4 h-4 text-sky-200" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <svg wire:loading wire:target="auditAllKunciJawaban" class="animate-spin w-4 h-4 text-white" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <span wire:loading.remove wire:target="auditAllKunciJawaban">Cek Kunci AI (Masal)</span>
+                    <span wire:loading wire:target="auditAllKunciJawaban">Memeriksa Kunci...</span>
+                </button>
+
+                @php
+                    $totalWarningsInBank = $this->soals->filter(fn($s) => !empty($s->ai_warning) && ($s->ai_warning['status'] ?? '') === 'warning')->count();
+                @endphp
+                @if($totalWarningsInBank > 0)
+                    <button
+                        type="button"
+                        wire:click="openAuditModal"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 shadow-sm transition animate-pulse cursor-pointer"
+                        title="Lihat hasil rangkuman {{ $totalWarningsInBank }} butir soal yang kuncinya diragukan oleh AI"
+                    >
+                        <svg class="w-4 h-4 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                        </svg>
+                        <span>{{ $totalWarningsInBank }} Kunci Perlu Ditinjau</span>
+                    </button>
+                @endif
+
                 <button
                     type="button"
                     wire:click="mountAction('pengaturanPaket')"
@@ -194,6 +231,24 @@
                             class="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500"
                         />
                     </div>
+
+                    @if($totalWarningsInBank > 0)
+                        <button
+                            type="button"
+                            wire:click="openAuditModal"
+                            class="w-full flex items-center justify-between px-2.5 py-1.5 text-xs font-bold rounded-lg text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800 transition cursor-pointer"
+                            title="Buka daftar soal yang kuncinya diragukan"
+                        >
+                            <span class="flex items-center gap-1.5">
+                                <span class="relative flex h-2 w-2">
+                                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                                    <span class="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+                                </span>
+                                <span>{{ $totalWarningsInBank }} Kunci Perlu Ditinjau</span>
+                            </span>
+                            <span class="text-[10px] text-amber-700 dark:text-amber-300 underline font-semibold">Tinjau &raquo;</span>
+                        </button>
+                    @endif
                 </div>
 
                 {{-- List Butir Soal Scrollable --}}
@@ -285,6 +340,12 @@
                                     <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider {{ $kslBadge }}">
                                         {{ $ksl }}
                                     </span>
+
+                                    @if($item->ai_warning && ($item->ai_warning['status'] ?? '') === 'warning')
+                                        <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-700 animate-pulse" title="Peringatan AI: Kunci {{ $item->ai_warning['kunci_saat_ini'] ?? '' }} diragukan (Saran AI: Opsi {{ $item->ai_warning['saran_kunci'] ?? '?' }})">
+                                            ⚠️ Cek Kunci
+                                        </span>
+                                    @endif
                                 </div>
                                 <span class="text-[11px] font-medium text-gray-500 dark:text-gray-400">
                                     {{ (float) $item->bobot_nilai }} Poin
@@ -443,6 +504,75 @@
                         </div>
                     </div>
                 </div>
+
+                {{-- ========================================================= --}}
+                {{-- BANNER PERINGATAN KUNCI JAWABAN KURANG TEPAT (DARI AI)    --}}
+                {{-- ========================================================= --}}
+                @php
+                    $currentSoalObj = $selectedSoalId ? $this->record->soals()->with('opsiJawabans')->find($selectedSoalId) : null;
+                    $activeWarning = $currentSoalObj?->ai_warning;
+                @endphp
+
+                @if($activeWarning && ($activeWarning['status'] ?? '') === 'warning')
+                    <div class="rounded-xl border-2 border-amber-400 bg-amber-50/90 dark:bg-amber-950/40 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div class="flex items-start gap-3">
+                            <div class="p-2.5 bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 rounded-xl shrink-0 mt-0.5 border border-amber-300 dark:border-amber-700">
+                                <svg class="w-6 h-6 text-amber-600 dark:text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                                </svg>
+                            </div>
+                            <div class="space-y-1.5">
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <span class="inline-flex items-center gap-1 text-xs font-black uppercase tracking-wider text-amber-900 dark:text-amber-100 bg-amber-200/80 dark:bg-amber-900/70 px-2.5 py-0.5 rounded-full border border-amber-300 dark:border-amber-700">
+                                        Peringatan AI: Kunci Jawaban Kurang Tepat
+                                    </span>
+                                    <span class="text-xs font-bold text-gray-700 dark:text-gray-300">
+                                        Kunci Guru: <span class="px-2 py-0.5 rounded bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 text-gray-900 dark:text-white font-extrabold">{{ $activeWarning['kunci_saat_ini'] ?? '-' }}</span>
+                                    </span>
+                                    @if(!empty($activeWarning['saran_kunci']))
+                                        <span class="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                                            Saran AI: <span class="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/80 border border-emerald-300 dark:border-emerald-700 font-extrabold text-emerald-900 dark:text-emerald-200">Opsi {{ $activeWarning['saran_kunci'] }}</span>
+                                        </span>
+                                    @endif
+                                </div>
+                                <p class="text-xs text-amber-900 dark:text-amber-200/90 leading-relaxed font-medium">
+                                    {{ $activeWarning['alasan'] ?? 'Analisis AI menunjukkan kunci jawaban saat ini kurang tepat atau terdapat opsi lain yang lebih akurat.' }}
+                                </p>
+                                <p class="text-[11px] text-amber-700/80 dark:text-amber-400/80 italic">
+                                    Catatan: Kunci asli Anda tidak diganti otomatis. Anda dapat memutuskan untuk menerapkan saran AI atau mengabaikan peringatan ini.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-2 shrink-0 self-end md:self-center">
+                            @if(!empty($activeWarning['saran_kunci']))
+                                <button
+                                    type="button"
+                                    wire:click="terapkanSaranAi({{ $currentSoalObj->id }})"
+                                    class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm transition cursor-pointer"
+                                    title="Ganti kunci ke saran AI dan hilangkan peringatan"
+                                >
+                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
+                                    </svg>
+                                    <span>Terapkan Opsi {{ $activeWarning['saran_kunci'] }}</span>
+                                </button>
+                            @endif
+
+                            <button
+                                type="button"
+                                wire:click="abaikanPeringatanAi({{ $currentSoalObj->id }})"
+                                class="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 border border-gray-300 dark:border-gray-700 rounded-lg shadow-xs transition cursor-pointer"
+                                title="Abaikan saran AI dan hilangkan peringatan (pertahankan kunci jawaban saat ini)"
+                            >
+                                <svg class="w-3.5 h-3.5 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                                </svg>
+                                <span>Abaikan</span>
+                            </button>
+                        </div>
+                    </div>
+                @endif
 
                 {{-- ========================================================= --}}
                 {{-- CARD 1: TEKS STIMULUS & POKOK SOAL (STEM)                 --}}
@@ -930,14 +1060,22 @@
                                 @foreach($opsi_jawabans as $index => $opsi)
                                     @php
                                         $isBenar = !empty($opsi['is_jawaban_benar']);
+                                        $isSaranAi = false;
+                                        if ($activeWarning && !empty($activeWarning['saran_kunci'])) {
+                                            $saranClean = strtoupper(trim($activeWarning['saran_kunci']));
+                                            $labelClean = strtoupper(trim($opsi['label']));
+                                            $isSaranAi = ($labelClean === $saranClean || in_array($labelClean, array_map('trim', explode(',', $saranClean))));
+                                        }
                                     @endphp
                                     <div
                                         wire:key="opt-row-{{ $selectedSoalId }}-{{ $index }}-{{ md5($opsi['teks_opsi'] ?? '') }}"
-                                        @if($isBenar) style="border-color: #10b981; background-color: rgba(236, 253, 245, 0.7);" @endif
+                                        @if($isBenar) style="border-color: #10b981; background-color: rgba(236, 253, 245, 0.7);" @elseif($isSaranAi) style="border-color: #f59e0b; background-color: rgba(254, 243, 199, 0.4);" @endif
                                         class="p-3 rounded-xl border transition flex flex-col gap-2 {{
                                             $isBenar
                                                 ? 'border-2 border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/20 shadow-sm'
-                                                : 'border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-gray-300 dark:hover:border-gray-700'
+                                                : ($isSaranAi
+                                                    ? 'border-2 border-amber-400 bg-amber-50/50 dark:bg-amber-950/20 shadow-xs'
+                                                    : 'border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-gray-300 dark:hover:border-gray-700')
                                         }}"
                                     >
                                         <div class="flex items-center gap-3">
@@ -956,15 +1094,23 @@
 
                                             {{-- Label Opsi (A, B, C...) --}}
                                             <div
-                                                @if($isBenar) style="background-color: #059669; color: #ffffff;" @endif
+                                                @if($isBenar) style="background-color: #059669; color: #ffffff;" @elseif($isSaranAi) style="background-color: #f59e0b; color: #ffffff;" @endif
                                                 class="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-sm shrink-0 {{
                                                     $isBenar
                                                         ? 'bg-emerald-600 text-white'
-                                                        : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700'
+                                                        : ($isSaranAi
+                                                            ? 'bg-amber-500 text-white'
+                                                            : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700')
                                                 }}"
                                             >
                                                 {{ $opsi['label'] }}
                                             </div>
+
+                                            @if($isSaranAi && !$isBenar)
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-400 animate-pulse shrink-0" title="AI menyarankan opsi ini sebagai kunci jawaban yang lebih tepat">
+                                                    Saran AI ⚠️
+                                                </span>
+                                            @endif
 
                                             {{-- Input Teks Opsi & Render Rumus KaTeX Otomatis --}}
                                             <div
@@ -1218,6 +1364,24 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
                             </svg>
                             <span>Duplikat Soal</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            wire:click="auditSingleSoal({{ $selectedSoalId }})"
+                            wire:loading.attr="disabled"
+                            class="px-3 py-2 text-xs font-semibold text-sky-800 dark:text-sky-200 bg-sky-50 dark:bg-sky-950/60 border border-sky-300 dark:border-sky-800 rounded-lg hover:bg-sky-100 dark:hover:bg-sky-900/40 transition flex items-center gap-1.5 cursor-pointer"
+                            title="Audit akurasi kunci jawaban butir soal ini saja menggunakan AI"
+                        >
+                            <svg wire:loading.remove wire:target="auditSingleSoal" width="14" height="14" class="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                            <svg wire:loading wire:target="auditSingleSoal" class="animate-spin w-3.5 h-3.5 text-sky-600" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                            </svg>
+                            <span wire:loading.remove wire:target="auditSingleSoal">Cek Kunci Soal Ini (AI)</span>
+                            <span wire:loading wire:target="auditSingleSoal">Mengecek Kunci...</span>
                         </button>
                     </div>
 
@@ -2435,6 +2599,175 @@
                             </span>
                         </button>
                     @endif
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- ===================================================================== --}}
+    {{-- MODAL DIALOG: HASIL AUDIT KUNCI JAWABAN AI                            --}}
+    {{-- ===================================================================== --}}
+    @if($showAuditModal)
+        <div
+            class="fixed inset-0 z-50 overflow-y-auto bg-gray-900/60 backdrop-blur-sm flex items-center justify-center p-4"
+            x-transition.opacity
+            @keydown.escape.window="$wire.closeAuditModal()"
+        >
+            <div
+                class="relative w-full max-w-3xl bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+            >
+                {{-- Modal Header --}}
+                <div class="p-5 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between"
+                     style="background: linear-gradient(135deg, rgba(2, 132, 199, 0.08) 0%, rgba(59, 130, 246, 0.08) 100%);">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center shadow-sm"
+                             style="background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%); color: #ffffff;">
+                            <svg width="22" height="22" class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                                Hasil Pemeriksaan Kunci Jawaban (AI)
+                                <span class="px-2 py-0.5 text-[10px] uppercase font-extrabold tracking-wider rounded bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300">
+                                    Audit Asesmen
+                                </span>
+                            </h3>
+                            <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                                Kunci jawaban guru tidak otomatis diubah. Hanya butir yang diragukan diberi tanda peringatan.
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        wire:click="closeAuditModal"
+                        class="text-gray-400 hover:text-gray-500 dark:hover:text-gray-300 transition p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
+                    >
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                {{-- Modal Body: Stats & List --}}
+                <div class="p-5 overflow-y-auto space-y-4 flex-1">
+                    {{-- Statistik Rangkuman --}}
+                    <div class="grid grid-cols-3 gap-3">
+                        <div class="p-3.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40 text-center">
+                            <div class="text-2xl font-black text-gray-900 dark:text-white">{{ $auditSummary['total'] ?? 0 }}</div>
+                            <div class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mt-0.5">Total Diperiksa</div>
+                        </div>
+
+                        <div class="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/30 text-center">
+                            <div class="text-2xl font-black text-emerald-600 dark:text-emerald-400">{{ $auditSummary['valid'] ?? 0 }}</div>
+                            <div class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider mt-0.5">Kunci Sesuai ✅</div>
+                        </div>
+
+                        <div class="p-3.5 rounded-xl border border-amber-300 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/30 text-center">
+                            <div class="text-2xl font-black text-amber-600 dark:text-amber-400">{{ $auditSummary['warning'] ?? 0 }}</div>
+                            <div class="text-[11px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wider mt-0.5">Perlu Ditinjau ⚠️</div>
+                        </div>
+                    </div>
+
+                    {{-- Daftar Butir dengan Peringatan --}}
+                    @php
+                        $warningSoals = $this->soals->filter(fn($s) => !empty($s->ai_warning) && ($s->ai_warning['status'] ?? '') === 'warning');
+                    @endphp
+
+                    @if($warningSoals->isNotEmpty())
+                        <div class="space-y-2">
+                            <h4 class="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300">
+                                Butir Soal Yang Perlu Ditinjau ({{ $warningSoals->count() }} Butir)
+                            </h4>
+                            <div class="space-y-2.5">
+                                @foreach($warningSoals as $wSoal)
+                                    @php
+                                        $warn = $wSoal->ai_warning;
+                                    @endphp
+                                    <div class="p-3.5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                                        <div class="space-y-1">
+                                            <div class="flex items-center gap-2">
+                                                <span class="font-extrabold text-sm text-amber-900 dark:text-amber-200">
+                                                    Soal No. {{ $wSoal->nomor_urut }}
+                                                </span>
+                                                <span class="text-xs px-2 py-0.5 rounded bg-white dark:bg-gray-800 border border-gray-300 text-gray-700 dark:text-gray-300 font-semibold">
+                                                    Kunci Guru: <strong>{{ $warn['kunci_saat_ini'] ?? '-' }}</strong>
+                                                </span>
+                                                @if(!empty($warn['saran_kunci']))
+                                                    <span class="text-xs px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 font-bold">
+                                                        Saran AI: <strong>Opsi {{ $warn['saran_kunci'] }}</strong>
+                                                    </span>
+                                                @endif
+                                            </div>
+                                            <p class="text-xs text-gray-700 dark:text-gray-300 line-clamp-2">
+                                                {{ Str::limit(strip_tags($wSoal->pertanyaan), 90) }}
+                                            </p>
+                                            <p class="text-[11px] text-amber-800 dark:text-amber-300 font-medium italic">
+                                                {{ $warn['alasan'] ?? '' }}
+                                            </p>
+                                        </div>
+
+                                        <div class="flex items-center gap-2 shrink-0 self-end md:self-center">
+                                            <button
+                                                type="button"
+                                                wire:click="selectSoal({{ $wSoal->id }})"
+                                                @click="$wire.closeAuditModal()"
+                                                class="px-3 py-1.5 text-xs font-semibold text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 hover:bg-gray-100 border border-gray-300 dark:border-gray-700 rounded-lg transition cursor-pointer"
+                                            >
+                                                Buka Soal
+                                            </button>
+                                            @if(!empty($warn['saran_kunci']))
+                                                <button
+                                                    type="button"
+                                                    wire:click="terapkanSaranAi({{ $wSoal->id }})"
+                                                    class="px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition cursor-pointer"
+                                                >
+                                                    Terapkan Saran
+                                                </button>
+                                            @endif
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+                    @else
+                        <div class="p-6 text-center rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 space-y-2">
+                            <div class="w-12 h-12 mx-auto rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-600 dark:text-emerald-300 flex items-center justify-center">
+                                <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
+                                </svg>
+                            </div>
+                            <h4 class="text-sm font-bold text-emerald-900 dark:text-emerald-200">
+                                Seluruh Kunci Jawaban Valid!
+                            </h4>
+                            <p class="text-xs text-emerald-700 dark:text-emerald-400 max-w-md mx-auto">
+                                AI telah memvalidasi butir soal. Tidak ditemukan kunci jawaban yang keliru atau meragukan.
+                            </p>
+                        </div>
+                    @endif
+                </div>
+
+                {{-- Modal Footer --}}
+                <div class="p-4 border-t border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40 flex items-center justify-between">
+                    @if($warningSoals->isNotEmpty())
+                        <button
+                            type="button"
+                            wire:click="bersihkanSemuaPeringatanAi"
+                            class="px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition cursor-pointer"
+                        >
+                            Hapus Semua Tanda Peringatan
+                        </button>
+                    @else
+                        <div></div>
+                    @endif
+
+                    <button
+                        type="button"
+                        wire:click="closeAuditModal"
+                        class="px-4 py-2 text-xs font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg hover:bg-gray-100 transition cursor-pointer"
+                    >
+                        Tutup
+                    </button>
                 </div>
             </div>
         </div>
