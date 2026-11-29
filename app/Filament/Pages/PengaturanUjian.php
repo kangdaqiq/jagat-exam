@@ -48,8 +48,11 @@ class PengaturanUjian extends Page
         $defaultUser = User::where('name', 'like', '%Ahmad Daqiqi%')->first();
         $defaultUserId = $defaultUser?->id ? (string) $defaultUser->id : null;
 
+        $logoSekolah = Setting::get('logo_sekolah');
+        $logoSekolah = (!empty($logoSekolah) && is_string($logoSekolah)) ? $logoSekolah : null;
+
         $this->form->fill([
-            'logo_sekolah' => Setting::get('logo_sekolah'),
+            'logo_sekolah' => $logoSekolah,
             'ketua_ujian_user_id' => Setting::get('ketua_ujian_user_id', $defaultUserId),
             'ketua_sas_user_id' => Setting::get('ketua_sas_user_id'),
             'ketua_sts_user_id' => Setting::get('ketua_sts_user_id'),
@@ -117,7 +120,8 @@ class PengaturanUjian extends Page
                             ->directory('logos')
                             ->visibility('public')
                             ->maxSize(2048)
-                            ->helperText('Upload logo sekolah (PNG/JPG, maks 2MB). Logo ini akan ditampilkan pada kop dokumen Daftar Hadir dan Berita Acara.'),
+                            ->imagePreviewHeight('150')
+                            ->helperText('Upload logo sekolah kustom (PNG/JPG, maks 2MB). Jika dikosongkan, dokumen otomatis memakai logo default SMK Assuniyah yang sudah tersedia.'),
 
                         Grid::make(2)->schema([
                             TextInput::make('nama_sekolah')
@@ -176,6 +180,9 @@ class PengaturanUjian extends Page
         $formData = $this->form->getState();
 
         foreach ($formData as $key => $val) {
+            if ($key === 'logo_sekolah' && is_array($val)) {
+                $val = reset($val) ?: null;
+            }
             Setting::set($key, $val);
         }
 
