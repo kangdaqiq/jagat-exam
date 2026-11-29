@@ -258,9 +258,32 @@ class EditBankSoal extends Page
             $this->opsi_jawabans[$index]['is_jawaban_benar'] = !($this->opsi_jawabans[$index]['is_jawaban_benar'] ?? false);
         } else {
             // Single-choice (Pilihan Ganda & Benar/Salah):
-            // Klik checkbox: centang yang ini, dan uncheck semua yang lain!
+            // Centang yang ini, dan uncheck semua yang lain
             foreach ($this->opsi_jawabans as $i => $opt) {
                 $this->opsi_jawabans[$i]['is_jawaban_benar'] = ($i === $index);
+            }
+        }
+
+        // Simpan langsung perubahan kunci ke database agar instan tersimpan
+        if ($this->selectedSoalId) {
+            $soal = $this->record->soals()->find($this->selectedSoalId);
+            if ($soal) {
+                foreach ($this->opsi_jawabans as $opt) {
+                    if (!empty($opt['id'])) {
+                        $soal->opsiJawabans()->where('id', $opt['id'])->update([
+                            'is_jawaban_benar' => !empty($opt['is_jawaban_benar']),
+                        ]);
+                    }
+                }
+
+                // Jika soal memiliki peringatan AI dan kunci yang dipilih sekarang sesuai dengan saran AI, otomatis hilangkan peringatan
+                if (!empty($soal->ai_warning['saran_kunci'])) {
+                    $saran = strtoupper(trim($soal->ai_warning['saran_kunci']));
+                    $currentLabel = strtoupper(trim($this->opsi_jawabans[$index]['label'] ?? ''));
+                    if ($currentLabel === $saran) {
+                        $soal->update(['ai_warning' => null]);
+                    }
+                }
             }
         }
     }

@@ -1056,7 +1056,59 @@
                     <div class="p-4 space-y-3">
                         {{-- KASUS 1: PILIHAN GANDA & BENAR SALAH & PG KOMPLEKS --}}
                         @if(in_array($tipe_soal, ['pilihan_ganda', 'pg_kompleks', 'benar_salah']))
-                            <div class="space-y-2.5">
+                            @php
+                                $isSingleChoice = in_array($tipe_soal, ['pilihan_ganda', 'benar_salah']);
+                                $initialActiveIndex = null;
+                                $initialMultiIndices = [];
+                                foreach ($opsi_jawabans as $idx => $opt) {
+                                    if (!empty($opt['is_jawaban_benar'])) {
+                                        if ($initialActiveIndex === null) {
+                                            $initialActiveIndex = $idx;
+                                        }
+                                        $initialMultiIndices[] = $idx;
+                                    }
+                                }
+                            @endphp
+
+                            <div
+                                wire:key="options-container-{{ $selectedSoalId }}"
+                                x-data="{
+                                    isSingle: {{ $isSingleChoice ? 'true' : 'false' }},
+                                    activeKey: {{ json_encode($initialActiveIndex) }},
+                                    multiKeys: {{ json_encode($initialMultiIndices) }},
+                                    pilih(idx) {
+                                        if (this.isSingle) {
+                                            this.activeKey = idx;
+                                        } else {
+                                            if (this.multiKeys.includes(idx)) {
+                                                this.multiKeys = this.multiKeys.filter(i => i !== idx);
+                                            } else {
+                                                this.multiKeys.push(idx);
+                                            }
+                                        }
+                                        $wire.pilihKunciJawaban(idx);
+                                    },
+                                    isKey(idx) {
+                                        return this.isSingle ? (this.activeKey === idx) : this.multiKeys.includes(idx);
+                                    }
+                                }"
+                                x-init="
+                                    window.addEventListener('soal-loaded', () => {
+                                        $nextTick(() => {
+                                            if ($wire) {
+                                                const ops = $wire.get('opsi_jawabans') || [];
+                                                if (isSingle) {
+                                                    const foundIdx = ops.findIndex(o => o.is_jawaban_benar);
+                                                    activeKey = (foundIdx !== -1) ? foundIdx : null;
+                                                } else {
+                                                    multiKeys = ops.map((o, i) => o.is_jawaban_benar ? i : null).filter(i => i !== null);
+                                                }
+                                            }
+                                        });
+                                    });
+                                "
+                                class="space-y-2.5"
+                            >
                                 @foreach($opsi_jawabans as $index => $opsi)
                                     @php
                                         $isBenar = !empty($opsi['is_jawaban_benar']);
@@ -1068,46 +1120,59 @@
                                         }
                                     @endphp
                                     <div
-                                        wire:key="opt-row-{{ $selectedSoalId }}-{{ $index }}-{{ md5($opsi['teks_opsi'] ?? '') }}"
-                                        @if($isBenar) style="border-color: #10b981; background-color: rgba(236, 253, 245, 0.7);" @elseif($isSaranAi) style="border-color: #f59e0b; background-color: rgba(254, 243, 199, 0.4);" @endif
-                                        class="p-3 rounded-xl border transition flex flex-col gap-2 {{
-                                            $isBenar
-                                                ? 'border-2 border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/20 shadow-sm'
-                                                : ($isSaranAi
-                                                    ? 'border-2 border-amber-400 bg-amber-50/50 dark:bg-amber-950/20 shadow-xs'
-                                                    : 'border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-gray-300 dark:hover:border-gray-700')
-                                        }}"
+                                        wire:key="opt-row-{{ $selectedSoalId }}-{{ $index }}"
+                                        :class="isKey({{ $index }})
+                                            ? 'border-2 border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/25 shadow-sm'
+                                            : ({{ $isSaranAi ? 'true' : 'false' }}
+                                                ? 'border-2 border-amber-400 bg-amber-50/50 dark:bg-amber-950/20 shadow-xs'
+                                                : 'border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-gray-300 dark:hover:border-gray-700')"
+                                        class="p-3 rounded-xl border transition-all duration-150 flex flex-col gap-2"
                                     >
                                         <div class="flex items-center gap-3">
-                                            {{-- Checkbox Kunci Jawaban (Single / Multi Choice) --}}
-                                            <div class="shrink-0 flex items-center">
-                                                <label class="cursor-pointer flex items-center gap-1.5" title="Klik untuk menjadikan kunci jawaban">
-                                                    <input
-                                                        type="checkbox"
-                                                        wire:click="pilihKunciJawaban({{ $index }})"
-                                                        @checked($isBenar)
-                                                        style="accent-color: #059669; width: 1.25rem; height: 1.25rem;"
-                                                        class="w-5 h-5 rounded border-gray-300 dark:border-gray-600 text-emerald-600 focus:ring-emerald-500 transition cursor-pointer"
-                                                    />
-                                                </label>
+                                            {{-- Tombol Pemilih Kunci Jawaban (Icon Radio/Checkbox + Label Opsi) --}}
+                                            <div class="shrink-0 flex items-center gap-2">
+                                                {{-- Indicator Checkbox/Radio --}}
+                                                <button
+                                                    type="button"
+                                                    @click="pilih({{ $index }})"
+                                                    class="p-1 rounded-md hover:bg-emerald-100/60 dark:hover:bg-emerald-950/40 transition cursor-pointer flex items-center justify-center"
+                                                    title="{{ $isSingleChoice ? 'Klik untuk memilih kunci jawaban' : 'Centang / hilangkan centang sebagai jawaban benar' }}"
+                                                >
+                                                    <template x-if="isKey({{ $index }})">
+                                                        <div class="w-5 h-5 {{ $isSingleChoice ? 'rounded-full' : 'rounded' }} bg-emerald-600 flex items-center justify-center text-white shadow-xs">
+                                                            <svg class="w-3.5 h-3.5 stroke-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" />
+                                                            </svg>
+                                                        </div>
+                                                    </template>
+                                                    <template x-if="!isKey({{ $index }})">
+                                                        <div class="w-5 h-5 {{ $isSingleChoice ? 'rounded-full' : 'rounded' }} border-2 border-gray-300 dark:border-gray-600 hover:border-emerald-500 bg-white dark:bg-gray-800 transition"></div>
+                                                    </template>
+                                                </button>
+
+                                                {{-- Badge Label (A, B, C...) --}}
+                                                <button
+                                                    type="button"
+                                                    @click="pilih({{ $index }})"
+                                                    :class="isKey({{ $index }})
+                                                        ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-500/50'
+                                                        : ({{ $isSaranAi ? 'true' : 'false' }}
+                                                            ? 'bg-amber-500 text-white hover:bg-amber-600 ring-2 ring-amber-400/50'
+                                                            : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-emerald-100 hover:text-emerald-800 dark:hover:bg-emerald-950/50 dark:hover:text-emerald-300 border border-gray-200 dark:border-gray-700')"
+                                                    class="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-sm shrink-0 cursor-pointer transition-all active:scale-95"
+                                                    title="Klik Opsi {{ $opsi['label'] }} untuk jadikan kunci jawaban"
+                                                >
+                                                    {{ $opsi['label'] }}
+                                                </button>
                                             </div>
 
-                                            {{-- Label Opsi (A, B, C...) --}}
-                                            <div
-                                                @if($isBenar) style="background-color: #059669; color: #ffffff;" @elseif($isSaranAi) style="background-color: #f59e0b; color: #ffffff;" @endif
-                                                class="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-sm shrink-0 {{
-                                                    $isBenar
-                                                        ? 'bg-emerald-600 text-white'
-                                                        : ($isSaranAi
-                                                            ? 'bg-amber-500 text-white'
-                                                            : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700')
-                                                }}"
-                                            >
-                                                {{ $opsi['label'] }}
-                                            </div>
-
-                                            @if($isSaranAi && !$isBenar)
-                                                <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-400 animate-pulse shrink-0" title="AI menyarankan opsi ini sebagai kunci jawaban yang lebih tepat">
+                                            @if($isSaranAi)
+                                                <span
+                                                    x-show="!isKey({{ $index }})"
+                                                    @click="pilih({{ $index }})"
+                                                    class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-400 animate-pulse shrink-0 cursor-pointer hover:bg-amber-200"
+                                                    title="AI menyarankan opsi ini sebagai kunci. Klik untuk menerapkan."
+                                                >
                                                     Saran AI ⚠️
                                                 </span>
                                             @endif
@@ -1140,7 +1205,8 @@
                                                             x-ref="inputEl"
                                                             type="text"
                                                             x-model="text"
-                                                            wire:model.live.debounce.300ms="opsi_jawabans.{{ $index }}.teks_opsi"
+                                                            wire:model.blur="opsi_jawabans.{{ $index }}.teks_opsi"
+                                                            @input="if ($wire) { $wire.set('opsi_jawabans.{{ $index }}.teks_opsi', text, false); }"
                                                             @blur="editing = false; $nextTick(() => renderMath($refs.mathDisplay))"
                                                             @keydown.enter.prevent="editing = false; $nextTick(() => renderMath($refs.mathDisplay))"
                                                             placeholder="Tuliskan teks opsi jawaban (ketik $rumus$ untuk matematika)..."
@@ -1176,7 +1242,7 @@
                                                 <button
                                                     type="button"
                                                     wire:click="hapusOpsi({{ $index }})"
-                                                    class="text-gray-400 hover:text-danger-600 p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition shrink-0"
+                                                    class="text-gray-400 hover:text-danger-600 p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition shrink-0 cursor-pointer"
                                                     title="Hapus opsi ini"
                                                 >
                                                     <svg width="16" height="16" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1187,19 +1253,21 @@
                                         </div>
 
                                         {{-- Badge Kunci Jawaban Benar --}}
-                                        @if($isBenar)
-                                            <div class="flex items-center justify-between pl-11 pt-1 text-xs text-emerald-700 dark:text-emerald-400 font-semibold border-t border-emerald-200/60 dark:border-emerald-900/40">
-                                                <span class="inline-flex items-center gap-1">
-                                                    <svg width="14" height="14" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" />
-                                                    </svg>
-                                                    KUNCI JAWABAN BENAR
-                                                </span>
-                                                <span class="text-[11px] font-normal text-emerald-800 dark:text-emerald-300">
-                                                    Poin Penuh: {{ (float) $bobot_nilai }} Poin
-                                                </span>
-                                            </div>
-                                        @endif
+                                        <div
+                                            x-show="isKey({{ $index }})"
+                                            x-cloak
+                                            class="flex items-center justify-between pl-11 pt-1 text-xs text-emerald-700 dark:text-emerald-400 font-semibold border-t border-emerald-200/60 dark:border-emerald-900/40"
+                                        >
+                                            <span class="inline-flex items-center gap-1 font-bold">
+                                                <svg width="14" height="14" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" />
+                                                </svg>
+                                                KUNCI JAWABAN BENAR
+                                            </span>
+                                            <span class="text-[11px] font-normal text-emerald-800 dark:text-emerald-300">
+                                                Poin Penuh: {{ (float) $bobot_nilai }} Poin
+                                            </span>
+                                        </div>
                                     </div>
                                 @endforeach
                             </div>
@@ -1228,14 +1296,14 @@
                                         <span class="w-6 text-center font-bold text-xs text-gray-500">{{ $index + 1 }}.</span>
                                         <input
                                             type="text"
-                                            wire:model.live.debounce.300ms="opsi_jawabans.{{ $index }}.teks_opsi"
+                                            wire:model.blur="opsi_jawabans.{{ $index }}.teks_opsi"
                                             placeholder="Premis / Pernyataan Kiri..."
                                             class="flex-1 text-xs rounded-lg border border-gray-300 dark:border-gray-700 py-1.5 px-2.5"
                                         />
                                         <span class="text-gray-400 font-bold">&harr;</span>
                                         <input
                                             type="text"
-                                            wire:model.live.debounce.300ms="opsi_jawabans.{{ $index }}.pasangan_matching"
+                                            wire:model.blur="opsi_jawabans.{{ $index }}.pasangan_matching"
                                             placeholder="Pasangan Jawaban Kanan..."
                                             class="flex-1 text-xs rounded-lg border border-gray-300 dark:border-gray-700 py-1.5 px-2.5"
                                         />
@@ -1257,7 +1325,7 @@
                                 </label>
                                 <input
                                     type="text"
-                                    wire:model.live.debounce.300ms="kunci_isian"
+                                    wire:model.blur="kunci_isian"
                                     placeholder="Contoh: Fotosintesis atau 25 atau H2O"
                                     class="w-full text-xs font-bold rounded-lg border border-gray-300 dark:border-gray-700 py-2 px-3 focus:ring-1 focus:ring-primary-500"
                                 />
@@ -1273,7 +1341,7 @@
                                     Rubrik Penilaian & Pedoman Penskoran Guru:
                                 </label>
                                 <textarea
-                                    wire:model.live.debounce.300ms="rubrik_essay"
+                                    wire:model.blur="rubrik_essay"
                                     rows="4"
                                     placeholder="Tuliskan kata kunci wajib, kriteria penilaian, atau batas toleransi jawaban untuk mempermudah guru saat koreksi manual..."
                                     class="w-full text-xs rounded-lg border border-gray-300 dark:border-gray-700 py-2 px-3 focus:ring-1 focus:ring-primary-500"
