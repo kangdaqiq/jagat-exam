@@ -119,10 +119,21 @@ class PortalUjian extends Component
             }
 
             // Cari jadwal ujian yang sesuai dengan kelas/tingkatan siswa ini
-            // Prioritaskan urutan subtest di JadwalRuang aktif jika tersedia
-            $kandidatUjians = $matchedJadwal
-                ? $matchedJadwal->getSubtestsForSiswa($siswa)
-                : collect();
+            // Prioritaskan urutan subtest di JadwalRuang aktif (termasuk pasangan sesi gandeng jika ada)
+            $kandidatUjians = collect();
+            $gandengPair = $matchedJadwal ? $matchedJadwal->getGandengPair() : null;
+            if ($matchedJadwal) {
+                $orderedJadwals = collect([$matchedJadwal, $gandengPair])
+                    ->filter()
+                    ->sortBy([
+                        ['sesi_ke', 'asc'],
+                        ['waktu_mulai', 'asc'],
+                    ]);
+                $kandidatUjians = $orderedJadwals
+                    ->flatMap(fn ($jrItem) => $jrItem->getSubtestsForSiswa($siswa))
+                    ->unique('id')
+                    ->values();
+            }
 
             if ($kandidatUjians->isEmpty()) {
                 $kandidatUjians = Ujian::query()
@@ -149,8 +160,30 @@ class PortalUjian extends Component
 
                 $ujian = $kandidatUjians
                     ->reject(fn (Ujian $u) => in_array($u->id, $selesaiUjianIds) || in_array($u->status, ['COMPLETED', 'CANCELLED'], true) || $u->isJadwalBerakhir())
-                    ->first()
-                    ?: $kandidatUjians->first();
+                    ->first();
+
+                // Fallback jika semua kandidat di jadwal ruang terpilih sudah selesai:
+                // Cek apakah ada ujian lain yang belum selesai untuk kelas siswa hari ini
+                if (!$ujian) {
+                    $fallbackUjians = Ujian::query()
+                        ->whereIn('status', ['ONGOING', 'SCHEDULED'])
+                        ->where(function ($q) use ($siswa, $user) {
+                            $q->whereHas('kelas', fn ($kq) => $kq->where('kelas.id', $siswa->kelas_id))
+                              ->orWhereHas('pesertas', fn ($pq) => $pq->where('siswa_id', $siswa->id)->orWhere('user_id', $user->id));
+                        })
+                        ->orderByRaw("CASE WHEN status = 'ONGOING' THEN 1 ELSE 2 END")
+                        ->orderBy('tanggal', 'asc')
+                        ->orderBy('waktu_mulai', 'asc')
+                        ->get();
+
+                    $ujian = $fallbackUjians
+                        ->reject(fn (Ujian $u) => in_array($u->id, $selesaiUjianIds) || in_array($u->status, ['COMPLETED', 'CANCELLED'], true) || $u->isJadwalBerakhir())
+                        ->first();
+                }
+
+                if (!$ujian) {
+                    $ujian = $kandidatUjians->first();
+                }
             }
 
             if (!$ujian) {
@@ -252,6 +285,13 @@ class PortalUjian extends Component
             return;
         }
 
+        $effectiveJadwalId = $matchedJadwal?->id;
+        if (isset($gandengPair) && $gandengPair && $matchedJadwal && ! $matchedJadwal->getSubtestsForSiswa($siswa)->contains('id', $ujian->id)) {
+            if ($gandengPair->getSubtestsForSiswa($siswa)->contains('id', $ujian->id)) {
+                $effectiveJadwalId = $gandengPair->id;
+            }
+        }
+
         // 5. Cari sesi pengerjaan yang sudah ada atau buat sesi baru via helper bersama
         $sesi = UjianSesi::createOrResumeForSiswa(
             ujian: $ujian,
@@ -259,7 +299,7 @@ class PortalUjian extends Component
             siswa: $siswa,
             peserta: $peserta,
             ruangUjianId: $ruangToken?->id ?? $siswa?->ruang_ujian_id,
-            jadwalRuangId: $matchedJadwal?->id,
+            jadwalRuangId: $effectiveJadwalId,
             deviceToken: session('cbt_device_token')
         );
 

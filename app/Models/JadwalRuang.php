@@ -175,6 +175,44 @@ class JadwalRuang extends Model
     }
 
     /**
+     * Cari pasangan jadwal ruang yang gandeng (ruang & tanggal sama, selisih waktu <= 15 menit).
+     */
+    public function getGandengPair(): ?self
+    {
+        if (! $this->ruang_ujian_id || ! $this->tanggal) {
+            return null;
+        }
+
+        $candidates = static::where('ruang_ujian_id', $this->ruang_ujian_id)
+            ->where('id', '!=', $this->id)
+            ->whereDate('tanggal', $this->tanggal)
+            ->where(function ($q) {
+                $q->where('sesi_ke', $this->sesi_ke + 1)
+                  ->orWhere('sesi_ke', $this->sesi_ke - 1);
+            })
+            ->get();
+
+        foreach ($candidates as $cand) {
+            $first = $this->sesi_ke < $cand->sesi_ke ? $this : $cand;
+            $second = $this->sesi_ke < $cand->sesi_ke ? $cand : $this;
+
+            $end1 = $first->waktu_selesai ? strtotime((string) $first->waktu_selesai) : null;
+            $start2 = $second->waktu_mulai ? strtotime((string) $second->waktu_mulai) : null;
+
+            if ($end1 && $start2) {
+                $diffMinutes = ($start2 - $end1) / 60;
+                if ($diffMinutes >= 0 && $diffMinutes <= 15) {
+                    return $cand;
+                }
+            } elseif ((int) $second->sesi_ke === (int) $first->sesi_ke + 1) {
+                return $cand;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Ambil daftar subtest (agenda soal) di sesi ruangan ini yang diperuntukkan bagi kelas siswa.
      */
     public function getSubtestsForSiswa(?Siswa $siswa): Collection
@@ -211,6 +249,10 @@ class JadwalRuang extends Model
         }
 
         $subtests = $this->getSubtestsForSiswa($siswa);
+        $gandengPair = $this->getGandengPair();
+        if ($gandengPair && (int) $gandengPair->sesi_ke > (int) $this->sesi_ke) {
+            $subtests = $subtests->merge($gandengPair->getSubtestsForSiswa($siswa))->unique('id')->values();
+        }
         $currentIndex = $subtests->search(fn (Ujian $u) => (int) $u->id === $currentUjianId);
         if ($currentIndex === false) {
             return null;

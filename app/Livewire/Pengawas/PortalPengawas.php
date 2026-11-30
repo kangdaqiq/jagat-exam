@@ -338,6 +338,13 @@ class PortalPengawas extends Component
         }
 
         $allUjians = $jr->getAllUjians();
+        if (! empty($jr->gandeng_jr)) {
+            $orderedJrs = collect([$jr, $jr->gandeng_jr])->sortBy([
+                ['sesi_ke', 'asc'],
+                ['waktu_mulai', 'asc'],
+            ]);
+            $allUjians = $orderedJrs->flatMap(fn (JadwalRuang $j) => $j->getAllUjians())->unique('id')->values();
+        }
         $ujianIds = $allUjians->pluck('id')->all();
 
         $pesertasBySiswa = collect();
