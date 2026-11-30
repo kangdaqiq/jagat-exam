@@ -1,4 +1,4 @@
-<div class="min-h-[100dvh] w-full flex flex-col bg-[#f4f7fb] text-slate-800 font-['Plus_Jakarta_Sans',sans-serif] select-none">
+<div class="min-h-[100dvh] w-full flex flex-col bg-[#f4f7fb] text-slate-800 font-['Plus_Jakarta_Sans',sans-serif] select-none" @if(!$hasOngoingSesi) wire:poll.5s @endif>
 
     {{-- ===================================================================== --}}
     {{-- TOPBAR SISWA (DEEP NAVY & EMERALD ACCENT)                             --}}

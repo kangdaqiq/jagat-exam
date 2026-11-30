@@ -338,11 +338,17 @@ class PortalUjian extends Component
         if ($siswa && $siswa->kelas_id) {
             $today = now()->toDateString();
 
-            // Cek apakah ada sesi di ruangan siswa yang sedang aktif/ONGOING hari ini
+            // Cek apakah ada sesi di ruangan siswa yang sedang aktif/ONGOING atau punya token aktif hari ini
             if ($siswa->ruang_ujian_id) {
                 $isRoomOngoing = \App\Models\JadwalRuang::where('ruang_ujian_id', $siswa->ruang_ujian_id)
                     ->whereDate('tanggal', $today)
-                    ->where('status', 'ONGOING')
+                    ->where(function ($q) {
+                        $q->where('status', 'ONGOING')
+                          ->orWhere(function ($tq) {
+                              $tq->whereNotNull('token_ruang')
+                                 ->where('token_generated_at', '>=', now()->subMinutes(\App\Models\JadwalRuang::TOKEN_EXPIRY_MINUTES));
+                          });
+                    })
                     ->exists();
 
                 if (! $isRoomOngoing && $siswa->ruangUjian) {

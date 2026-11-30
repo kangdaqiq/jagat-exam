@@ -1,0 +1,7 @@
+
+Warning: require(D:\jagat-exam/vendor/autoload.php): Failed to open stream: No such file or directory in D:\jagat-exam\artisan on line 10
+
+Fatal error: Uncaught Error: Failed opening required 'D:\jagat-exam/vendor/autoload.php' (include_path='C:\xampp\php\PEAR') in D:\jagat-exam\artisan:10
+Stack trace:
+#0 {main}
+  thrown in D:\jagat-exam\artisan on line 10
