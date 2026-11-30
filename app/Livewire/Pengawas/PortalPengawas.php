@@ -73,7 +73,7 @@ class PortalPengawas extends Component
             return;
         }
 
-        if (! in_array($jadwal->status, ['ONGOING', 'ACTIVE', 'COMPLETED']) && ! $jadwal->isTokenActive() && ! Auth::user()?->isAdmin()) {
+        if (! in_array($jadwal->status, ['ONGOING', 'ACTIVE', 'COMPLETED']) && ! $jadwal->isTokenActive() && ! $jadwal->isSedangBerlangsung() && ! $jadwal->isSudahMasukJadwal() && ! Auth::user()?->isAdmin()) {
             $this->flashType = 'warning';
             $this->flashMessage = "Sesi {$jadwal->label_sesi_waktu} di {$jadwal->ruangUjian?->nama_ruang} belum berlangsung (status bukan ongoing). Ruang pengawasan belum dapat dibuka.";
             return;
@@ -227,8 +227,10 @@ class PortalPengawas extends Component
             if ($isGandeng && $nextJr) {
                 $skipIds[] = $nextJr->id;
 
-                // Utamakan sesi yang ONGOING sebagai kartu utama
-                $primary = ($jr->status === 'ONGOING' || $jr->isTokenActive()) ? $jr : (($nextJr->status === 'ONGOING' || $nextJr->isTokenActive()) ? $nextJr : $jr);
+                // Utamakan sesi yang ONGOING / sedang berlangsung sesuai jam jadwal sebagai kartu utama
+                $jrActive = $jr->status === 'ONGOING' || $jr->isTokenActive() || $jr->isSedangBerlangsung();
+                $nextActive = $nextJr->status === 'ONGOING' || $nextJr->isTokenActive() || $nextJr->isSedangBerlangsung();
+                $primary = $jrActive ? $jr : ($nextActive ? $nextJr : $jr);
                 $secondary = ($primary->id === $jr->id) ? $nextJr : $jr;
 
                 $primary->is_sesi_gandeng = true;

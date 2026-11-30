@@ -221,7 +221,9 @@
                                     $ruangModel = $jr->ruangUjian;
                                     $tokenAktif = $jr->isTokenActive();
                                     $isSesiSelesai = $jr->status === 'COMPLETED';
-                                    $isSesiBerlangsung = in_array($jr->status, ['ONGOING', 'ACTIVE']);
+                                    $isSesiBerlangsung = in_array($jr->status, ['ONGOING', 'ACTIVE'])
+                                        || $jr->isSedangBerlangsung()
+                                        || (!empty($jr->gandeng_jr) && $jr->gandeng_jr->isSedangBerlangsung());
                                     $jumlahPesertaSesi = $jr->getSiswasForSession()->count();
                                     $namaPengawasSesi = $jr->pengawas?->name ?: ($ruangModel?->pengawas?->name ?: 'Belum Ditugaskan');
                                     if ($jr->pengawas && $jr->pengawasPendamping) {
@@ -512,7 +514,7 @@
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     @foreach($daftarUjian as $uj)
                         @php
-                            $ongoing = $uj->status === 'ONGOING';
+                            $ongoing = $uj->status === 'ONGOING' || ($uj->status === 'SCHEDULED' && $uj->canReleaseToken());
                             $completed = $uj->status === 'COMPLETED';
                         @endphp
                         <div
