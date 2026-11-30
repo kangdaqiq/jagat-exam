@@ -18,6 +18,13 @@ class JadwalRuang extends Model
 
     public const TOKEN_EXPIRY_MINUTES = 10;
 
+    // Properti runtime untuk pengelompokan sesi gandeng di UI (tidak disimpan ke database)
+    public bool $is_sesi_gandeng = false;
+    public ?self $gandeng_jr = null;
+    public ?string $label_sesi_gandeng = null;
+    public ?string $jam_jadwal_gandeng = null;
+    public ?string $daftar_mapel_gandeng = null;
+
     protected static function booted(): void
     {
         static::saved(function (JadwalRuang $jadwal) {
