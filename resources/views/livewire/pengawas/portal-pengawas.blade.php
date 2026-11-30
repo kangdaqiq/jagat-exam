@@ -621,19 +621,39 @@
                 $isSessionMode = (bool) $activeJadwalRuang;
                 $roomObj = $activeJadwalRuang?->ruangUjian ?: $activeRuang;
 
+                $gandengPair = $isSessionMode ? $activeJadwalRuang->gandeng_jr : null;
                 $tokenSource = $activeJadwalRuang ?: $activeRuang;
+                if ($isSessionMode && $gandengPair && $activeJadwalRuang->isJadwalBerakhir() && ! $gandengPair->isJadwalBerakhir()) {
+                    $tokenSource = $gandengPair;
+                }
                 $tokenActive = $tokenSource->isTokenActive();
+                if ($isSessionMode && ! $tokenActive && $gandengPair && $gandengPair->isTokenActive()) {
+                    $tokenSource = $gandengPair;
+                    $tokenActive = true;
+                }
                 $sisaDetikToken = $tokenSource->sisaDetikToken();
                 $menitSisa = floor($sisaDetikToken / 60);
                 $detikSisa = $sisaDetikToken % 60;
 
-                $jadwalRuangBelumMulai = $tokenSource->isBelumMasukJadwal();
-                $jadwalRuangHabis = $isSessionMode ? $activeJadwalRuang->isJadwalBerakhir() : $activeRuang->isSemuaJadwalBerakhir();
-                $jadwalBerikutnya = $isSessionMode
-                    ? ($activeJadwalRuang->waktu_mulai ? substr((string) $activeJadwalRuang->waktu_mulai, 0, 5) . ' WIB' : null)
-                    : $activeRuang->jadwal_berikutnya;
+                if ($isSessionMode && $gandengPair) {
+                    $jadwalRuangBelumMulai = $activeJadwalRuang->isBelumMasukJadwal() && $gandengPair->isBelumMasukJadwal();
+                    $jadwalRuangHabis = $activeJadwalRuang->isJadwalBerakhir() && $gandengPair->isJadwalBerakhir();
+                    $firstJr = $activeJadwalRuang->sesi_ke <= $gandengPair->sesi_ke ? $activeJadwalRuang : $gandengPair;
+                    $jadwalBerikutnya = $firstJr->waktu_mulai ? substr((string) $firstJr->waktu_mulai, 0, 5) . ' WIB' : null;
+                } else {
+                    $jadwalRuangBelumMulai = $tokenSource->isBelumMasukJadwal();
+                    $jadwalRuangHabis = $isSessionMode ? $activeJadwalRuang->isJadwalBerakhir() : $activeRuang->isSemuaJadwalBerakhir();
+                    $jadwalBerikutnya = $isSessionMode
+                        ? ($activeJadwalRuang->waktu_mulai ? substr((string) $activeJadwalRuang->waktu_mulai, 0, 5) . ' WIB' : null)
+                        : $activeRuang->jadwal_berikutnya;
+                }
 
-                $activeUjiansInRoom = $isSessionMode ? $activeJadwalRuang->getAllUjians() : $activeRuang->getActiveUjiansForRoom();
+                if ($isSessionMode && $gandengPair) {
+                    $orderedJrs = collect([$activeJadwalRuang, $gandengPair])->sortBy([['sesi_ke', 'asc'], ['waktu_mulai', 'asc']]);
+                    $activeUjiansInRoom = $orderedJrs->flatMap(fn ($j) => $j->getAllUjians())->unique('id')->values();
+                } else {
+                    $activeUjiansInRoom = $isSessionMode ? $activeJadwalRuang->getAllUjians() : $activeRuang->getActiveUjiansForRoom();
+                }
                 $allRows = $isSessionMode ? $pesertasSesiRuang : $pesertasRuang;
                 $kelasInRoom = ($isSessionMode ? $activeJadwalRuang->getSiswasForSession() : $activeRuang->siswas)
                     ->pluck('kelas')->filter()->unique('id')->values();
@@ -654,7 +674,7 @@
                     ? ($activeJadwalRuang->pengawas?->name . ($activeJadwalRuang->pengawasPendamping ? ' & ' . $activeJadwalRuang->pengawasPendamping->name : ''))
                     : $activeRuang->nama_pengawas_tugas;
                 $jamJadwalLabel = $isSessionMode
-                    ? ($activeJadwalRuang->tanggal?->format('d M Y') . ' • ' . $activeJadwalRuang->label_sesi_waktu)
+                    ? ($activeJadwalRuang->tanggal?->format('d M Y') . ' • ' . (! empty($activeJadwalRuang->jam_jadwal_gandeng) ? $activeJadwalRuang->jam_jadwal_gandeng : $activeJadwalRuang->label_sesi_waktu))
                     : $activeRuang->info_jadwal_waktu;
                 $printQuery = $isSessionMode
                     ? ['ruang_ujian_id' => $roomObj->id, 'jadwal_ruang_id' => $activeJadwalRuang->id, 'ujian_id' => $activeJadwalRuang->ujian_id]

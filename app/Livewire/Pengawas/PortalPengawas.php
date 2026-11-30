@@ -293,20 +293,25 @@ class PortalPengawas extends Component
         }
 
         // Cek apakah sesi ini bagian dari sesi gandeng di ruangan & tanggal yang sama
-        $otherGandeng = JadwalRuang::where('ruang_ujian_id', $jr->ruang_ujian_id)
-            ->where('id', '!=', $jr->id)
-            ->whereDate('tanggal', $jr->tanggal)
-            ->where(function ($q) use ($jr) {
-                $q->where('sesi_ke', $jr->sesi_ke + 1)
-                  ->orWhere('sesi_ke', $jr->sesi_ke - 1);
-            })
-            ->first();
+        $otherGandeng = $jr->getGandengPair();
 
         if ($otherGandeng) {
+            foreach ($otherGandeng->getAllUjians() as $uj) {
+                if ($uj->status === 'ONGOING') {
+                    $uj->autoCloseExpiredSessions();
+                }
+            }
+
             $sesiMin = min($jr->sesi_ke, $otherGandeng->sesi_ke);
             $sesiMax = max($jr->sesi_ke, $otherGandeng->sesi_ke);
+            $firstJr = $jr->sesi_ke <= $otherGandeng->sesi_ke ? $jr : $otherGandeng;
+            $secondJr = $jr->sesi_ke <= $otherGandeng->sesi_ke ? $otherGandeng : $jr;
+            $wMulai = $firstJr->waktu_mulai ? substr((string) $firstJr->waktu_mulai, 0, 5) : '07:30';
+            $wSelesai = $secondJr->waktu_selesai ? substr((string) $secondJr->waktu_selesai, 0, 5) : ($firstJr->waktu_selesai ? substr((string) $firstJr->waktu_selesai, 0, 5) : '09:30');
+
             $jr->is_sesi_gandeng = true;
             $jr->label_sesi_gandeng = "Sesi {$sesiMin} & {$sesiMax} (Gandeng)";
+            $jr->jam_jadwal_gandeng = "Sesi {$sesiMin} & {$sesiMax} ({$wMulai} - {$wSelesai})";
             $jr->gandeng_jr = $otherGandeng;
         }
 
@@ -427,23 +432,54 @@ class PortalPengawas extends Component
             return;
         }
 
-        if ($jr->isBelumMasukJadwal()) {
-            $waktu = $jr->waktu_mulai ? ' (Mulai: ' . substr((string) $jr->waktu_mulai, 0, 5) . ' WIB)' : '';
+        $gandengJr = $jr->gandeng_jr;
+        $belumMulai = $gandengJr
+            ? ($jr->isBelumMasukJadwal() && $gandengJr->isBelumMasukJadwal())
+            : $jr->isBelumMasukJadwal();
+
+        if ($belumMulai) {
+            $firstJr = ($gandengJr && $gandengJr->sesi_ke < $jr->sesi_ke) ? $gandengJr : $jr;
+            $waktu = $firstJr->waktu_mulai ? ' (Mulai: ' . substr((string) $firstJr->waktu_mulai, 0, 5) . ' WIB)' : '';
             $this->flashType = 'warning';
             $this->flashMessage = "Waktu sesi ini belum dimulai{$waktu}. Rilis token ruangan belum dibuka.";
             return;
         }
 
-        if ($jr->isJadwalBerakhir()) {
+        $sudahBerakhir = $gandengJr
+            ? ($jr->isJadwalBerakhir() && $gandengJr->isJadwalBerakhir())
+            : $jr->isJadwalBerakhir();
+
+        if ($sudahBerakhir) {
             $this->flashType = 'warning';
             $this->flashMessage = 'Waktu jadwal sesi ini telah berakhir. Rilis token ditutup.';
             return;
         }
 
-        $token = $jr->rilisToken();
+        $targetJr = ($gandengJr && $jr->isJadwalBerakhir() && ! $gandengJr->isJadwalBerakhir()) ? $gandengJr : $jr;
+        $token = $targetJr->rilisToken();
 
+        // Sinkronkan token ke pasangan sesi gandeng agar konsisten
+        $partnerJr = ($targetJr->id === $jr->id) ? $gandengJr : $jr;
+        if ($partnerJr) {
+            $partnerJr->update([
+                'token_ruang' => $token,
+                'token_generated_at' => $targetJr->token_generated_at,
+                'status' => $partnerJr->status === 'COMPLETED' ? 'COMPLETED' : 'ONGOING',
+            ]);
+            foreach ($partnerJr->getAllUjians() as $ujianItem) {
+                if ($ujianItem->status === 'SCHEDULED') {
+                    $ujianItem->update([
+                        'status' => 'ONGOING',
+                        'token_generated_at' => $targetJr->token_generated_at,
+                    ]);
+                }
+                $ujianItem->syncPesertaFromKelas();
+            }
+        }
+
+        $labelSesi = ! empty($jr->jam_jadwal_gandeng) ? $jr->jam_jadwal_gandeng : $jr->label_sesi_waktu;
         $this->flashType = 'success';
-        $this->flashMessage = "Token {$jr->ruangUjian?->nama_ruang} ({$jr->label_sesi_waktu}) berhasil dirilis: {$token} (Aktif 10 menit).";
+        $this->flashMessage = "Token {$jr->ruangUjian?->nama_ruang} ({$labelSesi}) berhasil dirilis: {$token} (Aktif 10 menit).";
     }
 
     public function selesaikanSesiRuang(): void
@@ -460,8 +496,12 @@ class PortalPengawas extends Component
         }
 
         $jr->selesaikanSesi();
+        if ($jr->gandeng_jr) {
+            $jr->gandeng_jr->selesaikanSesi();
+        }
+        $labelSesi = ! empty($jr->jam_jadwal_gandeng) ? $jr->jam_jadwal_gandeng : $jr->label_sesi_waktu;
         $this->flashType = 'info';
-        $this->flashMessage = "Sesi {$jr->label_sesi_waktu} di {$jr->ruangUjian?->nama_ruang} telah ditandai selesai. Daftar Hadir, nilai peserta, dan BAP tetap tersimpan dan bisa diakses kapanpun.";
+        $this->flashMessage = "Sesi {$labelSesi} di {$jr->ruangUjian?->nama_ruang} telah ditandai selesai. Daftar Hadir, nilai peserta, dan BAP tetap tersimpan dan bisa diakses kapanpun.";
     }
 
     public function bukaModalBap(int $jadwalRuangId): void
