@@ -193,8 +193,24 @@ class JadwalRuang extends Model
             ->get();
 
         foreach ($candidates as $cand) {
+            // Jika pengawas berbeda, bukan sesi gandeng
+            if ($this->pengawas_id && $cand->pengawas_id && (int) $this->pengawas_id !== (int) $cand->pengawas_id) {
+                continue;
+            }
+
             $first = $this->sesi_ke < $cand->sesi_ke ? $this : $cand;
             $second = $this->sesi_ke < $cand->sesi_ke ? $cand : $this;
+
+            // Sesi genap (misal Sesi 2) tidak boleh gandeng dengan sesi ganjil berikutnya (Sesi 3) jika Sesi 1 ada di ruang & hari yang sama
+            if (((int) $first->sesi_ke % 2 === 0) && ((int) $second->sesi_ke === (int) $first->sesi_ke + 1)) {
+                $hasPrevOdd = static::where('ruang_ujian_id', $this->ruang_ujian_id)
+                    ->whereDate('tanggal', $this->tanggal)
+                    ->where('sesi_ke', $first->sesi_ke - 1)
+                    ->exists();
+                if ($hasPrevOdd) {
+                    continue;
+                }
+            }
 
             $end1 = $first->waktu_selesai ? strtotime((string) $first->waktu_selesai) : null;
             $start2 = $second->waktu_mulai ? strtotime((string) $second->waktu_mulai) : null;

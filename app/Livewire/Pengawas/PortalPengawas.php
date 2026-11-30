@@ -199,8 +199,17 @@ class PortalPengawas extends Component
             if ($nextJr && ! in_array($nextJr->id, $skipIds)) {
                 $sameRoom = (int) $jr->ruang_ujian_id === (int) $nextJr->ruang_ujian_id;
                 $sameDate = $jr->tanggal && $nextJr->tanggal && $jr->tanggal->toDateString() === $nextJr->tanggal->toDateString();
+                $sameProctor = ! $jr->pengawas_id || ! $nextJr->pengawas_id || (int) $jr->pengawas_id === (int) $nextJr->pengawas_id;
 
-                if ($sameRoom && $sameDate) {
+                // Sesi genap (misal Sesi 2) jangan digandengkan dengan sesi ganjil berikutnya (Sesi 3) jika Sesi 1 ada di ruang & hari itu
+                $blockedEvenOddPair = ((int) $jr->sesi_ke % 2 === 0)
+                    && ((int) $nextJr->sesi_ke === (int) $jr->sesi_ke + 1)
+                    && JadwalRuang::where('ruang_ujian_id', $jr->ruang_ujian_id)
+                        ->whereDate('tanggal', $jr->tanggal)
+                        ->where('sesi_ke', $jr->sesi_ke - 1)
+                        ->exists();
+
+                if ($sameRoom && $sameDate && $sameProctor && ! $blockedEvenOddPair) {
                     $end1 = $jr->waktu_selesai ? strtotime((string) $jr->waktu_selesai) : null;
                     $start2 = $nextJr->waktu_mulai ? strtotime((string) $nextJr->waktu_mulai) : null;
 
@@ -209,17 +218,8 @@ class PortalPengawas extends Component
                         if ($diffMinutes >= 0 && $diffMinutes <= 15) {
                             $isGandeng = true;
                         }
-                    }
-
-                    if (! $isGandeng && ((int) $nextJr->sesi_ke === (int) $jr->sesi_ke + 1)) {
-                        if ($end1 && $start2) {
-                            $diffMinutes = ($start2 - $end1) / 60;
-                            if ($diffMinutes <= 15) {
-                                $isGandeng = true;
-                            }
-                        } else {
-                            $isGandeng = true;
-                        }
+                    } elseif ((int) $nextJr->sesi_ke === (int) $jr->sesi_ke + 1) {
+                        $isGandeng = true;
                     }
                 }
             }

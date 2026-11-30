@@ -421,23 +421,34 @@ class PortalUjian extends Component
                     ->get()
                 : collect();
 
-            // Pasangkan info sesi dan rentang jam pengerjaan ke setiap ujian
-            $daftarUjian->each(function (Ujian $uj, int $idx) use ($jadwalRuangsToday) {
-                // 1. Jadwal Jam
-                $waktuMulai = $uj->waktu_mulai ? substr((string) $uj->waktu_mulai, 0, 5) : null;
-                $waktuSelesai = $uj->waktu_selesai ? substr((string) $uj->waktu_selesai, 0, 5) : null;
+            $matchedJrMap = [];
+
+            // Pasangkan info sesi dan rentang jam pengerjaan ke setiap ujian (prioritas jam Jadwal Ruangan)
+            $daftarUjian->each(function (Ujian $uj, int $idx) use ($jadwalRuangsToday, &$matchedJrMap) {
+                $matchedJr = $jadwalRuangsToday->first(function ($jr) use ($uj) {
+                    if ((int) $jr->ujian_id === (int) $uj->id || $jr->ujians->contains('id', $uj->id)) {
+                        return true;
+                    }
+                    if ($jr->waktu_mulai && $uj->waktu_mulai) {
+                        return substr((string) $jr->waktu_mulai, 0, 5) === substr((string) $uj->waktu_mulai, 0, 5);
+                    }
+                    return false;
+                });
+
+                if ($matchedJr) {
+                    $matchedJrMap[$uj->id] = $matchedJr;
+                }
+
+                // 1. Jadwal Jam (ikut Jadwal Ruangan jika tersedia, fallback ke Ujian)
+                $rawMulai = $matchedJr?->waktu_mulai ?: $uj->waktu_mulai;
+                $rawSelesai = $matchedJr?->waktu_selesai ?: $uj->waktu_selesai;
+                $waktuMulai = $rawMulai ? substr((string) $rawMulai, 0, 5) : null;
+                $waktuSelesai = $rawSelesai ? substr((string) $rawSelesai, 0, 5) : null;
                 $uj->jadwal_jam = ($waktuMulai && $waktuSelesai)
                     ? "{$waktuMulai} - {$waktuSelesai} WIB"
                     : ($waktuMulai ? "Mulai {$waktuMulai} WIB" : "Durasi {$uj->durasi_menit} Menit");
 
                 // 2. Nomor Sesi
-                $matchedJr = $jadwalRuangsToday->first(function ($jr) use ($uj) {
-                    if ($jr->waktu_mulai && $uj->waktu_mulai) {
-                        return substr((string) $jr->waktu_mulai, 0, 5) === substr((string) $uj->waktu_mulai, 0, 5);
-                    }
-                    return (int) $jr->ujian_id === (int) $uj->id || $jr->ujians->contains('id', $uj->id);
-                });
-
                 if ($matchedJr && $matchedJr->sesi_ke) {
                     $uj->nomor_sesi = "Sesi {$matchedJr->sesi_ke}";
                 } elseif (preg_match('/\b(S\d+|Sesi\s*\d+)\b/i', $uj->nama_ujian, $matches)) {
@@ -461,29 +472,28 @@ class PortalUjian extends Component
                 $isGandeng = false;
 
                 if ($nextUj && ! in_array($nextUj->id, $skipIds)) {
-                    $end1 = $uj->waktu_selesai ? strtotime((string) $uj->waktu_selesai) : null;
-                    $start2 = $nextUj->waktu_mulai ? strtotime((string) $nextUj->waktu_mulai) : null;
+                    $jr1 = $matchedJrMap[$uj->id] ?? null;
+                    $jr2 = $matchedJrMap[$nextUj->id] ?? null;
 
-                    if ($end1 && $start2) {
-                        $diffMinutes = ($start2 - $end1) / 60;
-                        if ($diffMinutes >= 0 && $diffMinutes <= 15) {
-                            $isGandeng = true;
-                        }
-                    }
+                    $sameProctor = ! $jr1 || ! $jr2 || ! $jr1->pengawas_id || ! $jr2->pengawas_id || (int) $jr1->pengawas_id === (int) $jr2->pengawas_id;
+                    $blockedEvenOdd = $jr1 && $jr2
+                        && ((int) $jr1->sesi_ke % 2 === 0)
+                        && ((int) $jr2->sesi_ke === (int) $jr1->sesi_ke + 1)
+                        && $jadwalRuangsToday->contains(fn ($j) => (int) $j->sesi_ke === (int) $jr1->sesi_ke - 1);
 
-                    // Cek nomor sesi berurutan (misal Sesi 1 dan Sesi 2)
-                    if (! $isGandeng && isset($uj->nomor_sesi, $nextUj->nomor_sesi)) {
-                        preg_match('/\d+/', $uj->nomor_sesi, $m1);
-                        preg_match('/\d+/', $nextUj->nomor_sesi, $m2);
-                        if (! empty($m1[0]) && ! empty($m2[0]) && ((int) $m2[0] === (int) $m1[0] + 1)) {
-                            if ($end1 && $start2) {
-                                $diffMinutes = ($start2 - $end1) / 60;
-                                if ($diffMinutes <= 15) {
-                                    $isGandeng = true;
-                                }
-                            } else {
+                    if ($sameProctor && ! $blockedEvenOdd) {
+                        $rawEnd1 = $jr1?->waktu_selesai ?: $uj->waktu_selesai;
+                        $rawStart2 = $jr2?->waktu_mulai ?: $nextUj->waktu_mulai;
+                        $end1 = $rawEnd1 ? strtotime((string) $rawEnd1) : null;
+                        $start2 = $rawStart2 ? strtotime((string) $rawStart2) : null;
+
+                        if ($end1 && $start2) {
+                            $diffMinutes = ($start2 - $end1) / 60;
+                            if ($diffMinutes >= 0 && $diffMinutes <= 15) {
                                 $isGandeng = true;
                             }
+                        } elseif ($jr1 && $jr2 && ((int) $jr2->sesi_ke === (int) $jr1->sesi_ke + 1)) {
+                            $isGandeng = true;
                         }
                     }
                 }
