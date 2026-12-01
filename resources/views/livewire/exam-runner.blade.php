@@ -16,7 +16,8 @@
         initialViolationCount: {{ (int) $violationCount }},
         initialShowViolationModal: {{ $showViolationModal ? 'true' : 'false' }},
         totalDurationSeconds: {{ $sesi ? $sesi->totalDetik() : 3600 }},
-        minSubmitSeconds: {{ $sesi ? (int) ceil($sesi->totalDetik() * 0.5) : 1800 }}
+        minSubmitSeconds: {{ $sesi ? (int) ceil($sesi->totalDetik() * 0.5) : 1800 }},
+        initialRemainingSeconds: {{ $sesi ? $sesi->sisaDetik() : 3600 }}
     })"
     style="min-height: 100vh; display: flex; flex-direction: column; background: #f1f5f9; color: #1e293b; font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;"
 >
@@ -1956,7 +1957,7 @@ function examRunner($wire, config) {
 
         // Syarat kumpulkan: seluruh butir soal terjawab DAN waktu pengerjaan sudah berjalan > 50% (atau waktu ujian habis)
         waktuHabis: false,
-        sisaWaktuDetik: null,
+        sisaWaktuDetik: config.initialRemainingSeconds ?? null,
         totalDurationSeconds: config.totalDurationSeconds || 3600,
         minSubmitSeconds: config.minSubmitSeconds || 1800,
 

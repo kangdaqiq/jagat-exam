@@ -769,15 +769,19 @@ class ExamRunner extends Component
     }
 
     /**
-     * Pengumpulan manual oleh siswa: diizinkan jika waktu sudah berjalan > 50% dari total durasi pengerjaan.
+     * Pengumpulan manual oleh siswa: wajib semua soal terjawab DAN waktu sudah berjalan > 50%
+     * (kecuali jika waktu ujian memang sudah habis).
      */
     public function submitUjianManual(): void
     {
         if (!$this->sesi || $this->is_submitted) return;
 
-        if (! $this->sesi->sudahMencapaiMinimalSubmit(0.5) && $this->sesi->sisaDetik() > 0) {
-            $this->showConfirmSubmitModal = false;
-            return;
+        if ($this->sesi->sisaDetik() > 0) {
+            $stats = $this->stats;
+            if (($stats['belum'] ?? 0) > 0 || ! $this->sesi->sudahMencapaiMinimalSubmit(0.5)) {
+                $this->showConfirmSubmitModal = false;
+                return;
+            }
         }
 
         $this->submitUjianFinal();
