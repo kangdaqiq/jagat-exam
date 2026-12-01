@@ -779,7 +779,7 @@ class ExamRunner extends Component
         if (!$this->sesi || $this->is_submitted) return;
 
         if ($this->sesi->sisaDetik() > 0) {
-            $stats = $this->stats;
+            $stats = $this->recap;
             if (($stats['belum'] ?? 0) > 0 || ! $this->sesi->sudahMencapaiMinimalSubmit(0.5)) {
                 $this->showConfirmSubmitModal = false;
                 return;
