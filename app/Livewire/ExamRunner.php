@@ -635,38 +635,36 @@ class ExamRunner extends Component
             return null;
         }
 
+        $gandengPair = $jadwal->getGandengPair();
+        $nextGandeng = ($gandengPair && (int) $gandengPair->sesi_ke > (int) $jadwal->sesi_ke && ! $gandengPair->isJadwalBerakhir())
+            ? $gandengPair
+            : null;
+
+        $currentSubtests = $jadwal->getSubtestsForSiswa($siswa);
         $nextUjian = $jadwal->getNextSubtestForSiswa((int) $this->sesi->ujian_id, $siswa);
         $targetJadwal = $jadwal;
 
-        // Jika tidak ada subtest lanjutan di jadwal yang sama, periksa apakah ada sesi berikutnya yang "gandeng" (berurutan langsung) hari ini
-        if (! $nextUjian && $jadwal->ruang_ujian_id && $jadwal->tanggal) {
-            $nextJadwal = JadwalRuang::where('ruang_ujian_id', $jadwal->ruang_ujian_id)
-                ->whereDate('tanggal', $jadwal->tanggal)
-                ->where('id', '!=', $jadwal->id)
-                ->where(function ($q) use ($jadwal) {
-                    if ($jadwal->waktu_selesai) {
-                        // Sesi gandeng: waktu mulai sesi berikutnya menyambung langsung (toleransi jeda maksimal 15 menit)
-                        $q->where('waktu_mulai', '>=', $jadwal->waktu_selesai)
-                          ->where('waktu_mulai', '<=', date('H:i:s', strtotime($jadwal->waktu_selesai . ' +15 minutes')));
-                    }
-                })
-                ->orderBy('waktu_mulai')
-                ->first();
+        // Jika nextUjian berasal dari pasangan sesi gandeng (bukan subtest sesi saat ini), arahkan targetJadwal ke sesi gandeng tersebut
+        if ($nextUjian && $nextGandeng && ! $currentSubtests->contains('id', $nextUjian->id)) {
+            if ($nextGandeng->getSubtestsForSiswa($siswa)->contains('id', $nextUjian->id)) {
+                $targetJadwal = $nextGandeng;
+            }
+        }
 
-            if ($nextJadwal) {
-                $candidates = $nextJadwal->getSubtestsForSiswa($siswa);
-                $selesaiIds = UjianPeserta::where(function ($q) use ($siswa) {
-                    $q->where('siswa_id', $siswa->id);
-                    if ($siswa->user_id) {
-                        $q->orWhere('user_id', $siswa->user_id);
-                    }
-                })->where('status', 'SELESAI')->pluck('ujian_id')->all();
-
-                $candidateUjian = $candidates->reject(fn (Ujian $u) => in_array($u->id, $selesaiIds) || in_array($u->status, ['COMPLETED', 'CANCELLED'], true) || $u->isJadwalBerakhir())->first();
-                if ($candidateUjian) {
-                    $nextUjian = $candidateUjian;
-                    $targetJadwal = $nextJadwal;
+        // Jika tidak ada subtest lanjutan di jadwal yang sama (misal Sesi 1 sudah berakhir), periksa pasangan sesi berikutnya yang gandeng hari ini
+        if (! $nextUjian && $nextGandeng) {
+            $candidates = $nextGandeng->getSubtestsForSiswa($siswa);
+            $selesaiIds = UjianPeserta::where(function ($q) use ($siswa) {
+                $q->where('siswa_id', $siswa->id);
+                if ($siswa->user_id) {
+                    $q->orWhere('user_id', $siswa->user_id);
                 }
+            })->where('status', 'SELESAI')->pluck('ujian_id')->all();
+
+            $candidateUjian = $candidates->reject(fn (Ujian $u) => in_array($u->id, $selesaiIds) || in_array($u->status, ['COMPLETED', 'CANCELLED'], true) || $u->isJadwalBerakhir())->first();
+            if ($candidateUjian) {
+                $nextUjian = $candidateUjian;
+                $targetJadwal = $nextGandeng;
             }
         }
 
@@ -729,6 +727,10 @@ class ExamRunner extends Component
         $siswa = $user?->siswa?->loadMissing(['kelas', 'ruangUjian']);
         if (! $user || ! $siswa) {
             return redirect()->route('siswa.portal');
+        }
+
+        if ($jadwal->status === 'SCHEDULED' && ! $jadwal->isJadwalBerakhir()) {
+            $jadwal->update(['status' => 'ONGOING']);
         }
 
         if ($nextUjian->status === 'SCHEDULED' && ! $nextUjian->isJadwalBerakhir()) {

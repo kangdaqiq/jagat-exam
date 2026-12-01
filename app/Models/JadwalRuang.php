@@ -151,27 +151,90 @@ class JadwalRuang extends Model
             });
         }
 
-        // Jika terdapat beberapa ujian pada hari yang sama, cocokkan dengan rentang jam sesi ruangan ini
-        if ($this->waktu_mulai && $this->waktu_selesai) {
-            $timeMatches = (clone $query)->where(function ($tq) {
-                $tq->where(function ($sub) {
-                    $sub->whereNotNull('waktu_mulai')
-                        ->where(function ($overlap) {
-                            $overlap->where('waktu_mulai', '<', $this->waktu_selesai)
-                                    ->where('waktu_selesai', '>', $this->waktu_mulai)
-                                    ->orWhere('waktu_mulai', $this->waktu_mulai);
-                        });
-                });
-            })->orderBy('waktu_mulai', 'asc')->orderBy('id', 'asc')->get();
+        $candidates = $query->orderBy('waktu_mulai', 'asc')->orderBy('id', 'asc')->get();
 
-            if ($timeMatches->isNotEmpty()) {
-                return $timeMatches;
-            }
+        if ($candidates->isEmpty()) {
+            return collect();
         }
 
-        return $query->orderBy('waktu_mulai', 'asc')
-            ->orderBy('id', 'asc')
-            ->get();
+        $sesiKeInt = (int) ($this->sesi_ke ?: 1);
+
+        // Helper regex untuk mendeteksi nomor sesi dari judul ujian (misal: "H2 S1 X", "H1 S2", "Sesi 2", "SESI 3", "S-2", dsb)
+        $extractSesiFromName = function (string $nama): ?int {
+            if (preg_match('/(?:^|[\s_\-\(\[\.\,\/])(?:H\d+\s*)?(?:S|Sesi)[\s\-_]*(\d+)(?:$|[\s_\-\)\]\.\,\/])/i', $nama, $m)) {
+                return (int) $m[1];
+            }
+            return null;
+        };
+
+        // 1. Prioritas Utama: Jika nama ujian secara eksplisit memuat nomor sesi (misal "H2 S1", "H2 S2", "H2 S3")
+        $namedExactMatches = $candidates->filter(fn (Ujian $u) => $extractSesiFromName($u->nama_ujian) === $sesiKeInt);
+        if ($namedExactMatches->isNotEmpty()) {
+            return $namedExactMatches->values();
+        }
+
+        // 2. Eksklusi: Jika jadwal ini Sesi 2, JANGAN PERNAH masukkan ujian yang jelas-jelas bertuliskan Sesi 1 atau Sesi 3
+        $candidates = $candidates->filter(function (Ujian $u) use ($extractSesiFromName, $sesiKeInt) {
+            $named = $extractSesiFromName($u->nama_ujian);
+            return $named === null || $named === $sesiKeInt;
+        });
+
+        if ($candidates->isEmpty()) {
+            return collect();
+        }
+
+        // 3. Filter Waktu Pelaksanaan ($this->waktu_mulai & $this->waktu_selesai)
+        if ($this->waktu_mulai && $this->waktu_selesai) {
+            $mulaiSesi = strtotime("1970-01-01 {$this->waktu_mulai}");
+            $selesaiSesi = strtotime("1970-01-01 {$this->waktu_selesai}");
+
+            $timeMatches = $candidates->filter(function (Ujian $u) use ($mulaiSesi, $selesaiSesi) {
+                if (! $u->waktu_mulai) {
+                    return true;
+                }
+
+                $mulaiUjian = strtotime("1970-01-01 {$u->waktu_mulai}");
+                $selesaiUjian = $u->waktu_selesai
+                    ? strtotime("1970-01-01 {$u->waktu_selesai}")
+                    : ($mulaiUjian + (($u->durasi_menit ?: 60) * 60));
+
+                // A. Jam mulai ujian sama persis atau toleransi selisih <= 10 menit
+                if (abs($mulaiUjian - $mulaiSesi) <= 600) {
+                    return true;
+                }
+
+                // B. Ujian dimulai di dalam jendela waktu sesi ini
+                if ($mulaiUjian >= $mulaiSesi && $mulaiUjian < $selesaiSesi) {
+                    return true;
+                }
+
+                // C. Ujian selesai sebelum atau tepat pada jam mulai sesi (misal Sesi 1 selesai 08:30 <= 08:30)
+                if ($selesaiUjian <= $mulaiSesi) {
+                    return false;
+                }
+
+                // D. Ujian baru dimulai setelah sesi ini selesai (misal Sesi 3 mulai 10:00 >= 09:30)
+                if ($mulaiUjian >= $selesaiSesi) {
+                    return false;
+                }
+
+                // E. Jika overlap, jangan izinkan ujian yang mulainya jauh lebih awal (>= 30 menit sebelum sesi mulai)
+                if ($mulaiSesi - $mulaiUjian >= 1800) {
+                    return false;
+                }
+
+                return true;
+            });
+
+            if ($timeMatches->isNotEmpty()) {
+                return $timeMatches->values();
+            }
+
+            // Jika ada rentang jam sesi tetapi tidak ada ujian yang cocok, return kosong (jangan dump sesi lain!)
+            return collect();
+        }
+
+        return $candidates->values();
     }
 
     /**

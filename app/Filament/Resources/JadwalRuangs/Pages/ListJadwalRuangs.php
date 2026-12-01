@@ -70,7 +70,21 @@ class ListJadwalRuangs extends ListRecords
                         TextInput::make('sesi_ke')
                             ->label('Sesi Pelaksanaan')
                             ->default('1')
-                            ->required(),
+                            ->required()
+                            ->live()
+                            ->afterStateUpdated(function ($state, callable $set) {
+                                $sesi = trim((string) $state);
+                                if ($sesi === '1') {
+                                    $set('waktu_mulai', '07:30:00');
+                                    $set('waktu_selesai', '08:30:00');
+                                } elseif ($sesi === '2') {
+                                    $set('waktu_mulai', '08:30:00');
+                                    $set('waktu_selesai', '09:30:00');
+                                } elseif ($sesi === '3') {
+                                    $set('waktu_mulai', '10:00:00');
+                                    $set('waktu_selesai', '11:00:00');
+                                }
+                            }),
 
                         TimePicker::make('waktu_mulai')
                             ->label('Waktu Mulai')
@@ -79,7 +93,7 @@ class ListJadwalRuangs extends ListRecords
 
                         TimePicker::make('waktu_selesai')
                             ->label('Waktu Selesai')
-                            ->default('09:30:00')
+                            ->default('08:30:00')
                             ->required(),
                     ]),
 
@@ -155,7 +169,7 @@ class ListJadwalRuangs extends ListRecords
                             default => $ruang->pengawas_id ?: ($guruCount > 0 ? $gurus[0]->id : null),
                         };
 
-                        $jadwal = JadwalRuang::firstOrCreate(
+                        $jadwal = JadwalRuang::updateOrCreate(
                             [
                                 'ruang_ujian_id' => $ruang->id,
                                 'tanggal' => $data['tanggal'],

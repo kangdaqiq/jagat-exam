@@ -44,7 +44,7 @@ class JadwalRuangTable
 
                         if ($ujians->isEmpty()) {
                             return $isAnbk
-                                ? ['[Mode ANBK] Otomatis sesuai kelas siswa']
+                                ? ['[Mode ANBK] Tidak ada ujian aktif di sesi ini']
                                 : ['-'];
                         }
 
@@ -59,7 +59,12 @@ class JadwalRuangTable
                     })
                     ->listWithLineBreaks()
                     ->badge()
-                    ->color(fn (JadwalRuang $record) => $record->isModeAnbk() ? 'info' : 'primary')
+                    ->color(function (JadwalRuang $record) {
+                        if ($record->getAllUjians()->isEmpty()) {
+                            return 'gray';
+                        }
+                        return $record->isModeAnbk() ? 'info' : 'primary';
+                    })
                     ->searchable(query: function ($query, string $search) {
                         $query->whereHas('ujian', fn ($q) => $q->where('nama_ujian', 'like', "%{$search}%"))
                               ->orWhereHas('ujians', fn ($q) => $q->where('nama_ujian', 'like', "%{$search}%"));
