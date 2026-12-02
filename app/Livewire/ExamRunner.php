@@ -682,7 +682,11 @@ class ExamRunner extends Component
         ->where('status', 'SELESAI')
         ->whereHas('ujian', function ($uq) use ($jadwal) {
             if ($jadwal->tanggal) {
-                $uq->whereDate('tanggal', $jadwal->tanggal);
+                $uq->where(function ($dq) use ($jadwal) {
+                    $dq->whereDate('tanggal', $jadwal->tanggal)
+                       ->orWhereHas('jadwalRuangs', fn ($jq) => $jq->whereDate('tanggal', $jadwal->tanggal))
+                       ->orWhereHas('jadwalRuangsMulti', fn ($jq) => $jq->whereDate('tanggal', $jadwal->tanggal));
+                });
             }
         })
         ->count();

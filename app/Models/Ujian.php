@@ -74,6 +74,11 @@ class Ujian extends Model
         return $this->tipe_ujian === self::TIPE_AKHIR_SEMESTER;
     }
 
+    public function isSasOrSts(): bool
+    {
+        return in_array($this->tipe_ujian, [self::TIPE_TENGAH_SEMESTER, self::TIPE_AKHIR_SEMESTER], true);
+    }
+
     public function getSemesterLabel(?\Carbon\CarbonInterface $date = null): string
     {
         $d = $date ?: ($this->tanggal ?: now());
@@ -215,11 +220,17 @@ class Ujian extends Model
 
     /**
      * Memeriksa apakah waktu jadwal pelaksanaan ujian sudah habis / lewat batas jadwal.
+     * Jika ujian sudah di-mapping ke JadwalRuang, jadwal ujian di tabel ujians diabaikan dan mengikuti JadwalRuang.
      */
     public function isJadwalBerakhir(): bool
     {
         if (in_array($this->status, ['COMPLETED', 'CANCELLED'], true)) {
             return true;
+        }
+
+        $mappedJadwals = $this->getMappedJadwalRuangs();
+        if ($mappedJadwals->isNotEmpty()) {
+            return $mappedJadwals->every(fn (JadwalRuang $jr) => $jr->isJadwalBerakhir());
         }
 
         if ($this->tanggal && $this->waktu_selesai) {
@@ -250,9 +261,15 @@ class Ujian extends Model
 
     /**
      * Memeriksa apakah saat ini belum memasuki waktu jadwal pelaksanaan ujian.
+     * Jika ujian sudah di-mapping ke JadwalRuang, mengikuti JadwalRuang.
      */
     public function isBelumMasukJadwal(): bool
     {
+        $mappedJadwals = $this->getMappedJadwalRuangs();
+        if ($mappedJadwals->isNotEmpty()) {
+            return $mappedJadwals->every(fn (JadwalRuang $jr) => $jr->isBelumMasukJadwal());
+        }
+
         if (! $this->tanggal) {
             return false;
         }
@@ -371,6 +388,7 @@ class Ujian extends Model
         $jadwalHabis = $this->isJadwalBerakhir();
 
         $activeSesis = $this->ujianSesis()
+            ->with('jadwalRuang')
             ->where('status', 'mengerjakan')
             ->get();
 
@@ -379,9 +397,11 @@ class Ujian extends Model
                 ? $sesi->waktu_mulai->copy()->addMinutes($sesi->durasi_menit ?: ($this->durasi_menit ?: 60))
                 : null;
 
+            $sesiJadwalHabis = $sesi->jadwalRuang ? $sesi->jadwalRuang->isJadwalBerakhir() : $jadwalHabis;
+
             $sesiHabis = ($sesi->waktu_selesai && now()->greaterThan($sesi->waktu_selesai))
                 || ($batasDurasi && now()->greaterThan($batasDurasi))
-                || (!$sesi->waktu_selesai && !$batasDurasi && $jadwalHabis);
+                || (!$sesi->waktu_selesai && !$batasDurasi && $sesiJadwalHabis);
 
             if ($sesiHabis) {
                 $sesi->koreksiDanSelesaikan();
@@ -532,6 +552,29 @@ class Ujian extends Model
     public function hasJadwalRuang(): bool
     {
         return $this->jadwalRuangs()->exists() || $this->jadwalRuangsMulti()->exists();
+    }
+
+    /**
+     * Ambil seluruh JadwalRuang yang ter-mapping ke ujian ini (baik via ujian_id maupun pivot jadwal_ruang_ujian).
+     */
+    public function getMappedJadwalRuangs(): \Illuminate\Support\Collection
+    {
+        $direct = $this->relationLoaded('jadwalRuangs')
+            ? $this->jadwalRuangs
+            : $this->jadwalRuangs()->get();
+
+        $multi = $this->relationLoaded('jadwalRuangsMulti')
+            ? $this->jadwalRuangsMulti
+            : $this->jadwalRuangsMulti()->get();
+
+        return $direct->merge($multi)
+            ->unique('id')
+            ->sortBy([
+                ['tanggal', 'asc'],
+                ['sesi_ke', 'asc'],
+                ['waktu_mulai', 'asc'],
+            ])
+            ->values();
     }
 
     public function beritaAcaras(): HasMany

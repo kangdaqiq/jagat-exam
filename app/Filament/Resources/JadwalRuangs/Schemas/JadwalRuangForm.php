@@ -25,19 +25,35 @@ class JadwalRuangForm
     public static function ujianOptions(): array
     {
         return Ujian::query()
-            ->with(['mapel', 'kelas'])
+            ->with(['mapel', 'kelas', 'jadwalRuangs', 'jadwalRuangsMulti'])
             ->whereIn('status', ['SCHEDULED', 'ONGOING'])
-            ->orderByDesc('tanggal')
             ->orderByDesc('id')
             ->get()
             ->mapWithKeys(function (Ujian $u) {
-                $tgl = $u->tanggal ? $u->tanggal->format('d/m/Y') : 'Tanpa Tanggal';
+                $tipeTag = match ($u->tipe_ujian) {
+                    Ujian::TIPE_AKHIR_SEMESTER => 'SAS',
+                    Ujian::TIPE_TENGAH_SEMESTER => 'STS',
+                    default => 'UH',
+                };
+                $tgl = $u->hasJadwalRuang()
+                    ? 'Sudah di Ruang'
+                    : ($u->tanggal ? $u->tanggal->format('d/m/Y') : 'Belum Dijadwalkan');
                 $mapel = $u->mapel?->nama_mapel ?: 'Umum';
                 $kelas = $u->kelas->pluck('nama_kelas')->join(', ');
                 $kelasText = $kelas ? " - [{$kelas}]" : '';
-                return [$u->id => "[{$tgl}] {$u->nama_ujian} ({$mapel}){$kelasText}"];
+                return [$u->id => "[{$tipeTag} • {$tgl}] {$u->nama_ujian} ({$mapel}){$kelasText}"];
             })
             ->all();
+    }
+
+    public static function defaultTimesForSesi(string $sesi): ?array
+    {
+        return match (trim($sesi)) {
+            '1' => ['waktu_mulai' => '07:30:00', 'waktu_selesai' => '08:30:00'],
+            '2' => ['waktu_mulai' => '08:30:00', 'waktu_selesai' => '09:30:00'],
+            '3' => ['waktu_mulai' => '10:00:00', 'waktu_selesai' => '11:00:00'],
+            default => null,
+        };
     }
 
     public static function extractSubtestStages(mixed $items): array
@@ -206,6 +222,14 @@ class JadwalRuangForm
                                 ->label('Sesi Pelaksanaan')
                                 ->default('1')
                                 ->placeholder('Contoh: 1, 2, atau Sesi Pagi')
+                                ->live()
+                                ->afterStateUpdated(function ($state, Set $set) {
+                                    $times = self::defaultTimesForSesi((string) $state);
+                                    if ($times) {
+                                        $set('waktu_mulai', $times['waktu_mulai']);
+                                        $set('waktu_selesai', $times['waktu_selesai']);
+                                    }
+                                })
                                 ->required(),
 
                             TimePicker::make('waktu_mulai')

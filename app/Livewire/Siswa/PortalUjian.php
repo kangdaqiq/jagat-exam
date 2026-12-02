@@ -136,8 +136,30 @@ class PortalUjian extends Component
             }
 
             if ($kandidatUjians->isEmpty()) {
+                $today = now()->toDateString();
                 $kandidatUjians = Ujian::query()
                     ->whereIn('status', ['ONGOING', 'SCHEDULED'])
+                    ->where(function ($q) use ($siswa, $today) {
+                        $q->where(function ($mq) use ($siswa, $today) {
+                            $mq->whereHas('jadwalRuangs', fn ($jq) => $jq
+                                    ->when($siswa->ruang_ujian_id, fn ($rq) => $rq->where('ruang_ujian_id', $siswa->ruang_ujian_id))
+                                    ->whereDate('tanggal', $today))
+                               ->orWhereHas('jadwalRuangsMulti', fn ($jq) => $jq
+                                    ->when($siswa->ruang_ujian_id, fn ($rq) => $rq->where('ruang_ujian_id', $siswa->ruang_ujian_id))
+                                    ->whereDate('tanggal', $today));
+                        })
+                        ->orWhere(function ($unq) use ($today) {
+                            $unq->whereDoesntHave('jadwalRuangs')
+                                ->whereDoesntHave('jadwalRuangsMulti')
+                                ->where(function ($dq) use ($today) {
+                                    $dq->whereDate('tanggal', $today)
+                                       ->orWhere(function ($nq) {
+                                           $nq->whereNull('tanggal')
+                                              ->whereNotIn('tipe_ujian', [Ujian::TIPE_TENGAH_SEMESTER, Ujian::TIPE_AKHIR_SEMESTER]);
+                                       });
+                                });
+                        });
+                    })
                     ->where(function ($q) use ($siswa, $user) {
                         $q->whereHas('kelas', fn ($kq) => $kq->where('kelas.id', $siswa->kelas_id))
                           ->orWhereHas('pesertas', fn ($pq) => $pq->where('siswa_id', $siswa->id)->orWhere('user_id', $user->id));
@@ -163,10 +185,20 @@ class PortalUjian extends Component
                     ->first();
 
                 // Fallback jika semua kandidat di jadwal ruang terpilih sudah selesai:
-                // Cek apakah ada ujian lain yang belum selesai untuk kelas siswa hari ini
+                // Cek apakah ada ujian lain yang belum selesai untuk kelas siswa hari ini (yang tidak terikat jadwal ruang lain)
                 if (!$ujian) {
+                    $today = now()->toDateString();
                     $fallbackUjians = Ujian::query()
                         ->whereIn('status', ['ONGOING', 'SCHEDULED'])
+                        ->whereDoesntHave('jadwalRuangs')
+                        ->whereDoesntHave('jadwalRuangsMulti')
+                        ->where(function ($dq) use ($today) {
+                            $dq->whereDate('tanggal', $today)
+                               ->orWhere(function ($nq) {
+                                   $nq->whereNull('tanggal')
+                                      ->whereNotIn('tipe_ujian', [Ujian::TIPE_TENGAH_SEMESTER, Ujian::TIPE_AKHIR_SEMESTER]);
+                               });
+                        })
                         ->where(function ($q) use ($siswa, $user) {
                             $q->whereHas('kelas', fn ($kq) => $kq->where('kelas.id', $siswa->kelas_id))
                               ->orWhereHas('pesertas', fn ($pq) => $pq->where('siswa_id', $siswa->id)->orWhere('user_id', $user->id));
@@ -192,8 +224,16 @@ class PortalUjian extends Component
                 return;
             }
 
+            $targetJadwal = $matchedJadwal;
+            if (isset($gandengPair) && $gandengPair && $matchedJadwal && ! $matchedJadwal->getSubtestsForSiswa($siswa)->contains('id', $ujian->id)) {
+                if ($gandengPair->getSubtestsForSiswa($siswa)->contains('id', $ujian->id)) {
+                    $targetJadwal = $gandengPair;
+                }
+            }
+
             // Jika status ujian untuk kelas ini masih SCHEDULED, otomatis aktifkan menjadi ONGOING saat token ruang digunakan
-            if ($ujian->status === 'SCHEDULED' && !$ujian->isJadwalBerakhir()) {
+            $jadwalSudahHabis = $targetJadwal ? $targetJadwal->isJadwalBerakhir() : $ujian->isJadwalBerakhir();
+            if ($ujian->status === 'SCHEDULED' && ! $jadwalSudahHabis) {
                 $ujian->update(['status' => 'ONGOING']);
             }
         } else {
@@ -233,8 +273,21 @@ class PortalUjian extends Component
             return;
         }
 
-        // Cek apakah jadwal waktu selesai ujian sudah terlewati
-        if ($ujian->tanggal && $ujian->waktu_selesai) {
+        $effectiveJadwal = $targetJadwal ?? $matchedJadwal ?? null;
+
+        // Cek apakah jadwal waktu selesai sesi/ujian sudah terlewati (ikuti JadwalRuang jika di-mapping ke ruang)
+        if ($effectiveJadwal) {
+            if ($effectiveJadwal->isJadwalBerakhir()) {
+                $jamSelesai = $effectiveJadwal->waktu_selesai ? substr((string) $effectiveJadwal->waktu_selesai, 0, 5) . ' WIB' : '';
+                $this->addError('token_input', 'Jadwal pelaksanaan sesi ruangan ini telah berakhir' . ($jamSelesai ? " pada pukul {$jamSelesai}." : '.'));
+                return;
+            }
+        } elseif ($ujian->hasJadwalRuang()) {
+            if ($ujian->isJadwalBerakhir()) {
+                $this->addError('token_input', 'Jadwal pelaksanaan sesi ujian ini telah berakhir.');
+                return;
+            }
+        } elseif ($ujian->tanggal && $ujian->waktu_selesai) {
             $tglStr = $ujian->tanggal instanceof \Carbon\Carbon ? $ujian->tanggal->format('Y-m-d') : substr((string)$ujian->tanggal, 0, 10);
             $jadwalSelesai = \Carbon\Carbon::parse("{$tglStr} {$ujian->waktu_selesai}");
             if ($jadwalSelesai->isPast()) {
@@ -285,12 +338,7 @@ class PortalUjian extends Component
             return;
         }
 
-        $effectiveJadwalId = $matchedJadwal?->id;
-        if (isset($gandengPair) && $gandengPair && $matchedJadwal && ! $matchedJadwal->getSubtestsForSiswa($siswa)->contains('id', $ujian->id)) {
-            if ($gandengPair->getSubtestsForSiswa($siswa)->contains('id', $ujian->id)) {
-                $effectiveJadwalId = $gandengPair->id;
-            }
-        }
+        $effectiveJadwalId = $effectiveJadwal?->id;
 
         // 5. Cari sesi pengerjaan yang sudah ada atau buat sesi baru via helper bersama
         $sesi = UjianSesi::createOrResumeForSiswa(
@@ -403,10 +451,36 @@ class PortalUjian extends Component
                 'mapel',
                 'guru',
                 'bankSoal' => fn ($q) => $q->withCount('soals'),
+                'jadwalRuangs',
+                'jadwalRuangsMulti',
             ])
-            ->where(function ($q) use ($today) {
-                $q->whereDate('tanggal', $today)
-                  ->orWhereNull('tanggal');
+            ->where(function ($q) use ($today, $siswa) {
+                // 1. Jika ujian sudah di-mapping ke Jadwal Ruang, abaikan tanggal di ujians: tampilkan sesuai Jadwal Ruang hari ini
+                $q->where(function ($mq) use ($today, $siswa) {
+                    $mq->whereHas('jadwalRuangs', function ($jq) use ($today, $siswa) {
+                        $jq->whereDate('tanggal', $today);
+                        if ($siswa->ruang_ujian_id) {
+                            $jq->where('ruang_ujian_id', $siswa->ruang_ujian_id);
+                        }
+                    })->orWhereHas('jadwalRuangsMulti', function ($jq) use ($today, $siswa) {
+                        $jq->whereDate('tanggal', $today);
+                        if ($siswa->ruang_ujian_id) {
+                            $jq->where('ruang_ujian_id', $siswa->ruang_ujian_id);
+                        }
+                    });
+                })
+                // 2. Jika belum di-mapping ke Jadwal Ruang: tampilkan jika tanggal hari ini, atau tanggal null khusus Asesmen Harian
+                ->orWhere(function ($unq) use ($today) {
+                    $unq->whereDoesntHave('jadwalRuangs')
+                        ->whereDoesntHave('jadwalRuangsMulti')
+                        ->where(function ($dq) use ($today) {
+                            $dq->whereDate('tanggal', $today)
+                               ->orWhere(function ($nq) {
+                                   $nq->whereNull('tanggal')
+                                      ->whereNotIn('tipe_ujian', [Ujian::TIPE_TENGAH_SEMESTER, Ujian::TIPE_AKHIR_SEMESTER]);
+                               });
+                        });
+                });
             })
             ->whereIn('status', ['SCHEDULED', 'ONGOING', 'COMPLETED'])
             ->orderBy('waktu_mulai', 'asc')
@@ -415,8 +489,10 @@ class PortalUjian extends Component
 
             // Ambil jadwal ruangan siswa hari ini untuk mencocokkan nomor sesi resmi
             $jadwalRuangsToday = $siswa->ruang_ujian_id
-                ? \App\Models\JadwalRuang::where('ruang_ujian_id', $siswa->ruang_ujian_id)
+                ? \App\Models\JadwalRuang::with('ujians')
+                    ->where('ruang_ujian_id', $siswa->ruang_ujian_id)
                     ->whereDate('tanggal', $today)
+                    ->orderBy('sesi_ke')
                     ->orderBy('waktu_mulai')
                     ->get()
                 : collect();
@@ -429,7 +505,7 @@ class PortalUjian extends Component
                     if ((int) $jr->ujian_id === (int) $uj->id || $jr->ujians->contains('id', $uj->id)) {
                         return true;
                     }
-                    if ($jr->waktu_mulai && $uj->waktu_mulai) {
+                    if (! $uj->hasJadwalRuang() && $jr->waktu_mulai && $uj->waktu_mulai) {
                         return substr((string) $jr->waktu_mulai, 0, 5) === substr((string) $uj->waktu_mulai, 0, 5);
                     }
                     return false;
@@ -439,9 +515,9 @@ class PortalUjian extends Component
                     $matchedJrMap[$uj->id] = $matchedJr;
                 }
 
-                // 1. Jadwal Jam (ikut Jadwal Ruangan jika tersedia, fallback ke Ujian)
-                $rawMulai = $matchedJr?->waktu_mulai ?: $uj->waktu_mulai;
-                $rawSelesai = $matchedJr?->waktu_selesai ?: $uj->waktu_selesai;
+                // 1. Jadwal Jam (ikut Jadwal Ruangan jika di-mapping ke ruang/tersedia, fallback ke Ujian bila standalone)
+                $rawMulai = $matchedJr?->waktu_mulai ?: ($uj->hasJadwalRuang() ? null : $uj->waktu_mulai);
+                $rawSelesai = $matchedJr?->waktu_selesai ?: ($uj->hasJadwalRuang() ? null : $uj->waktu_selesai);
                 $waktuMulai = $rawMulai ? substr((string) $rawMulai, 0, 5) : null;
                 $waktuSelesai = $rawSelesai ? substr((string) $rawSelesai, 0, 5) : null;
                 $uj->jadwal_jam = ($waktuMulai && $waktuSelesai)
@@ -457,6 +533,14 @@ class PortalUjian extends Component
                     $uj->nomor_sesi = 'Sesi ' . ($idx + 1);
                 }
             });
+
+            // Urutkan daftar ujian berdasarkan jam & sesi efektif (mengutamakan Jadwal Ruang)
+            $daftarUjian = $daftarUjian->sortBy(function (Ujian $uj) use ($matchedJrMap) {
+                $jr = $matchedJrMap[$uj->id] ?? null;
+                $mulai = $jr?->waktu_mulai ?: ($uj->hasJadwalRuang() ? '23:59:59' : ($uj->waktu_mulai ?: '23:59:59'));
+                $sesi = str_pad((string) ($jr?->sesi_ke ?? 99), 3, '0', STR_PAD_LEFT);
+                return "{$sesi}-{$mulai}-{$uj->id}";
+            })->values();
 
             // =========================================================================
             // Kelompokkan sesi ujian gandeng (berurutan langsung) menjadi 1 tampilan agenda
@@ -482,8 +566,8 @@ class PortalUjian extends Component
                         && $jadwalRuangsToday->contains(fn ($j) => (int) $j->sesi_ke === (int) $jr1->sesi_ke - 1);
 
                     if ($sameProctor && ! $blockedEvenOdd) {
-                        $rawEnd1 = $jr1?->waktu_selesai ?: $uj->waktu_selesai;
-                        $rawStart2 = $jr2?->waktu_mulai ?: $nextUj->waktu_mulai;
+                        $rawEnd1 = $jr1?->waktu_selesai ?: ($uj->hasJadwalRuang() ? null : $uj->waktu_selesai);
+                        $rawStart2 = $jr2?->waktu_mulai ?: ($nextUj->hasJadwalRuang() ? null : $nextUj->waktu_mulai);
                         $end1 = $rawEnd1 ? strtotime((string) $rawEnd1) : null;
                         $start2 = $rawStart2 ? strtotime((string) $rawStart2) : null;
 
@@ -514,8 +598,12 @@ class PortalUjian extends Component
                     $s2 = $nextUj->nomor_sesi ?: 'Sesi 2';
                     $item->nomor_sesi = "{$s1} & {$s2} (Gandeng)";
 
-                    $wMulai = $uj->waktu_mulai ? substr((string) $uj->waktu_mulai, 0, 5) : '07:30';
-                    $wSelesai = $nextUj->waktu_selesai ? substr((string) $nextUj->waktu_selesai, 0, 5) : ($uj->waktu_selesai ? substr((string) $uj->waktu_selesai, 0, 5) : '09:30');
+                    $jr1 = $matchedJrMap[$uj->id] ?? null;
+                    $jr2 = $matchedJrMap[$nextUj->id] ?? null;
+                    $rawStart = $jr1?->waktu_mulai ?: ($uj->hasJadwalRuang() ? null : $uj->waktu_mulai);
+                    $rawEnd = $jr2?->waktu_selesai ?: ($nextUj->hasJadwalRuang() ? ($jr1?->waktu_selesai) : ($nextUj->waktu_selesai ?: ($jr1?->waktu_selesai ?: $uj->waktu_selesai)));
+                    $wMulai = $rawStart ? substr((string) $rawStart, 0, 5) : '07:30';
+                    $wSelesai = $rawEnd ? substr((string) $rawEnd, 0, 5) : '09:30';
                     $item->jadwal_jam = "{$wMulai} - {$wSelesai} WIB";
 
                     $item->durasi_menit = ((int) ($uj->durasi_menit ?: 60)) + ((int) ($nextUj->durasi_menit ?: 60));

@@ -73,16 +73,10 @@ class ListJadwalRuangs extends ListRecords
                             ->required()
                             ->live()
                             ->afterStateUpdated(function ($state, callable $set) {
-                                $sesi = trim((string) $state);
-                                if ($sesi === '1') {
-                                    $set('waktu_mulai', '07:30:00');
-                                    $set('waktu_selesai', '08:30:00');
-                                } elseif ($sesi === '2') {
-                                    $set('waktu_mulai', '08:30:00');
-                                    $set('waktu_selesai', '09:30:00');
-                                } elseif ($sesi === '3') {
-                                    $set('waktu_mulai', '10:00:00');
-                                    $set('waktu_selesai', '11:00:00');
+                                $times = JadwalRuangForm::defaultTimesForSesi((string) $state);
+                                if ($times) {
+                                    $set('waktu_mulai', $times['waktu_mulai']);
+                                    $set('waktu_selesai', $times['waktu_selesai']);
                                 }
                             }),
 

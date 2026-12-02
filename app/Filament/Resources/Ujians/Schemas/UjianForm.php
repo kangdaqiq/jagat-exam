@@ -16,6 +16,8 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 
@@ -204,12 +206,33 @@ class UjianForm
                                 ->default(Ujian::TIPE_ASESMEN_HARIAN)
                                 ->required()
                                 ->live()
+                                ->afterStateUpdated(function (?string $state, Set $set, Get $get, string $operation) {
+                                    if ($operation !== 'create') {
+                                        return;
+                                    }
+
+                                    if (in_array($state, [Ujian::TIPE_TENGAH_SEMESTER, Ujian::TIPE_AKHIR_SEMESTER], true)) {
+                                        $set('tanggal', null);
+                                        $set('waktu_mulai', null);
+                                        $set('waktu_selesai', null);
+                                    } else {
+                                        if (empty($get('tanggal'))) {
+                                            $set('tanggal', now());
+                                        }
+                                        if (empty($get('waktu_mulai'))) {
+                                            $set('waktu_mulai', '07:30:00');
+                                        }
+                                        if (empty($get('waktu_selesai'))) {
+                                            $set('waktu_selesai', '09:30:00');
+                                        }
+                                    }
+                                })
                                 ->helperText(function () {
                                     $user = auth()->user();
                                     if ($user && $user->isGuru()) {
                                         return 'Guru berwenang membuat Asesmen Harian.';
                                     }
-                                    return 'Pilih tipe asesmen (Harian, Tengah, atau Akhir Semester).';
+                                    return 'Untuk SAS/STS, tanggal & jam bisa dikosongkan (diatur di Jadwal Ruang).';
                                 }),
 
                             Toggle::make('langsung_generate_token')
@@ -237,12 +260,22 @@ class UjianForm
 
                     Section::make('Jadwal & Waktu Pelaksanaan')
                         ->icon(Heroicon::OutlinedCalendarDays)
+                        ->description(function (Get $get, ?Ujian $record): string {
+                            if ($record && $record->hasJadwalRuang()) {
+                                return '⚠️ Ujian ini sudah di-mapping ke Jadwal Ruang. Tanggal & jam di bawah ini diabaikan dan mengikuti Jadwal Ruang.';
+                            }
+                            if (in_array($get('tipe_ujian'), [Ujian::TIPE_TENGAH_SEMESTER, Ujian::TIPE_AKHIR_SEMESTER], true)) {
+                                return 'Opsional untuk SAS / STS: boleh dikosongkan lalu dijadwalkan di menu Jadwal Ruang.';
+                            }
+                            return 'Atur tanggal dan rentang jam pelaksanaan ujian.';
+                        })
                         ->schema([
                             DatePicker::make('tanggal')
                                 ->label('Tanggal Pelaksanaan')
                                 ->default(now())
-                                ->required(fn ($get) => in_array($get('tipe_ujian'), [Ujian::TIPE_TENGAH_SEMESTER, Ujian::TIPE_AKHIR_SEMESTER]))
-                                ->helperText(fn ($get) => $get('tipe_ujian') === Ujian::TIPE_ASESMEN_HARIAN ? 'Opsional untuk harian' : 'Wajib diisi'),
+                                ->helperText(fn ($get) => in_array($get('tipe_ujian'), [Ujian::TIPE_TENGAH_SEMESTER, Ujian::TIPE_AKHIR_SEMESTER], true)
+                                    ? 'Opsional untuk SAS/STS (kosongkan jika ikut Jadwal Ruang)'
+                                    : 'Opsional untuk harian'),
 
                             Grid::make(2)->schema([
                                 TimePicker::make('waktu_mulai')

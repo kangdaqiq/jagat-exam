@@ -23,6 +23,7 @@ class UjianTable
     {
         return $table
             ->poll('10s')
+            ->modifyQueryUsing(fn ($query) => $query->with(['jadwalRuangs.ruangUjian', 'jadwalRuangsMulti.ruangUjian']))
             ->columns([
                 TextColumn::make('exam_id')
                     ->label('Exam ID')
@@ -74,8 +75,53 @@ class UjianTable
 
                 TextColumn::make('tanggal')
                     ->label('Jadwal Pelaksanaan')
-                    ->date('d M Y')
-                    ->description(fn (Ujian $record): string => ($record->waktu_mulai ? substr($record->waktu_mulai, 0, 5) : '00:00') . ' - ' . ($record->waktu_selesai ? substr($record->waktu_selesai, 0, 5) : 'Selesai'))
+                    ->state(function (Ujian $record): string {
+                        $mapped = $record->getMappedJadwalRuangs();
+                        if ($mapped->isNotEmpty()) {
+                            $first = $mapped->first();
+                            $tgl = $first->tanggal ? $first->tanggal->format('d M Y') : '-';
+                            return $mapped->count() > 1
+                                ? "Ikut Ruang ({$mapped->count()} Sesi)"
+                                : "Ikut Ruang • {$tgl}";
+                        }
+
+                        if ($record->tanggal) {
+                            return $record->tanggal->format('d M Y');
+                        }
+
+                        return $record->isSasOrSts() ? 'Belum Dijadwalkan' : 'Fleksibel';
+                    })
+                    ->badge(fn (Ujian $record): bool => $record->getMappedJadwalRuangs()->isNotEmpty() || ! $record->tanggal)
+                    ->color(function (Ujian $record): string {
+                        if ($record->getMappedJadwalRuangs()->isNotEmpty()) {
+                            return 'info';
+                        }
+                        if (! $record->tanggal) {
+                            return $record->isSasOrSts() ? 'warning' : 'gray';
+                        }
+                        return 'gray';
+                    })
+                    ->description(function (Ujian $record): string {
+                        $mapped = $record->getMappedJadwalRuangs();
+                        if ($mapped->isNotEmpty()) {
+                            $preview = $mapped->take(2)->map(function ($jr) {
+                                $ruang = $jr->ruangUjian?->nama_ruang ?: 'Ruang';
+                                $mulai = $jr->waktu_mulai ? substr((string) $jr->waktu_mulai, 0, 5) : '--:--';
+                                $selesai = $jr->waktu_selesai ? substr((string) $jr->waktu_selesai, 0, 5) : '--:--';
+                                return "{$ruang} ({$mulai}-{$selesai})";
+                            })->implode(', ');
+
+                            return $mapped->count() > 2 ? "{$preview}, +" . ($mapped->count() - 2) . ' lainnya' : $preview;
+                        }
+
+                        if (! $record->tanggal && ! $record->waktu_mulai && ! $record->waktu_selesai) {
+                            return $record->isSasOrSts() ? 'Atur melalui Jadwal Ruang' : 'Tanpa batas jam';
+                        }
+
+                        return ($record->waktu_mulai ? substr($record->waktu_mulai, 0, 5) : '00:00')
+                            . ' - '
+                            . ($record->waktu_selesai ? substr($record->waktu_selesai, 0, 5) : 'Selesai');
+                    })
                     ->sortable(),
 
                 TextColumn::make('status')

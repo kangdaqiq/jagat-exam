@@ -135,12 +135,18 @@ class JadwalRuang extends Model
 
         $query = Ujian::query()
             ->with(['mapel', 'kelas', 'bankSoal'])
-            ->whereIn('status', ['SCHEDULED', 'ONGOING']);
+            ->whereIn('status', ['SCHEDULED', 'ONGOING'])
+            // Ujian yang sudah di-mapping manual ke JadwalRuang hanya berjalan di JadwalRuang-nya masing-masing
+            ->whereDoesntHave('jadwalRuangs')
+            ->whereDoesntHave('jadwalRuangsMulti');
 
         if ($this->tanggal) {
             $query->where(function ($q) {
                 $q->whereDate('tanggal', $this->tanggal)
-                  ->orWhereNull('tanggal');
+                  ->orWhere(function ($nq) {
+                      $nq->whereNull('tanggal')
+                         ->whereNotIn('tipe_ujian', [Ujian::TIPE_TENGAH_SEMESTER, Ujian::TIPE_AKHIR_SEMESTER]);
+                  });
             });
         }
 

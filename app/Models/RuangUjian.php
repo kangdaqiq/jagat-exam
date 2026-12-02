@@ -363,10 +363,22 @@ class RuangUjian extends Model
             ]);
         }
 
-        // Otomatis buka status ONGOING & sync peserta untuk ujian kelas-kelas di ruangan ini yang belum berakhir jadwalnya
-        $ujians = $this->getActiveUjiansForRoom();
-        foreach ($ujians as $ujian) {
-            if (!$ujian->isJadwalBerakhir()) {
+        // Otomatis buka status ONGOING & sync peserta untuk ujian pada jadwal ruangan aktif atau kelas di ruangan ini
+        $ujiansToActivate = $activeJadwal && ! $activeJadwal->isModeAnbk()
+            ? $activeJadwal->getAllUjians()
+            : $this->getActiveUjiansForRoom()->filter(function (Ujian $u) {
+                if ($u->hasJadwalRuang()) {
+                    return $u->getMappedJadwalRuangs()
+                        ->contains(fn (JadwalRuang $jr) => (int) $jr->ruang_ujian_id === (int) $this->id && $jr->tanggal?->isToday());
+                }
+                if ($u->isSasOrSts() && ! $u->tanggal) {
+                    return false;
+                }
+                return ! $u->tanggal || $u->tanggal->isToday();
+            });
+
+        foreach ($ujiansToActivate as $ujian) {
+            if (! $ujian->isJadwalBerakhir()) {
                 if ($ujian->status === 'SCHEDULED') {
                     $ujian->update([
                         'status' => 'ONGOING',

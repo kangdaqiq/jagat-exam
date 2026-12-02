@@ -408,9 +408,12 @@ class UjianSesi extends Model
                 ->first();
         }
 
-        if ($jr && $jr->waktu_selesai) {
+        if ($jr) {
             $targetTanggal = $jr->tanggal;
             $targetWaktuSelesai = $jr->waktu_selesai;
+        } elseif ($ujian->hasJadwalRuang()) {
+            $targetTanggal = null;
+            $targetWaktuSelesai = null;
         }
 
         if ($targetTanggal && $targetWaktuSelesai) {
