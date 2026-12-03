@@ -447,6 +447,38 @@ class JadwalRuang extends Model
     }
 
     /**
+     * Ringkasan catatan siswa yang ditandai curang oleh pengawas pada sesi ini (untuk prefill Berita Acara).
+     */
+    public function getCurangNotesSummary(): ?string
+    {
+        $ujianIds = $this->getAllUjians()->pluck('id')->all();
+        $siswaIds = $this->getSiswasForSession()->pluck('id')->all();
+        if (empty($ujianIds) || empty($siswaIds)) {
+            return null;
+        }
+
+        $flagged = UjianPeserta::with(['siswa', 'ujian.mapel'])
+            ->whereIn('ujian_id', $ujianIds)
+            ->whereIn('siswa_id', $siswaIds)
+            ->where('is_curang', true)
+            ->orderBy('ditandai_curang_at')
+            ->get();
+
+        if ($flagged->isEmpty()) {
+            return null;
+        }
+
+        $items = $flagged->map(function (UjianPeserta $p) {
+            $nama = $p->siswa?->nama ?: 'Siswa';
+            $nis = $p->siswa?->nis ? " ({$p->siswa->nis})" : '';
+            $alasan = $p->catatan_curang ?: 'Terindikasi curang';
+            return "{$nama}{$nis}: {$alasan}";
+        })->implode('; ');
+
+        return "Terdapat {$flagged->count()} peserta ditandai curang oleh pengawas: {$items}.";
+    }
+
+    /**
      * Tutup sesi ruangan secara manual & tandai COMPLETED tanpa menghapus data/riwayat/BAP.
      */
     public function selesaikanSesi(): void

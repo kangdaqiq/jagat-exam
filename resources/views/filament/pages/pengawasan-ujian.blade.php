@@ -162,7 +162,10 @@
         $sudahSelesai = $ujian->pesertas()->where('status', 'SELESAI')->count();
         $belumMulai = $totalSiswa - ($sedangMengerjakan + $sudahSelesai);
         $persenSelesai = $totalSiswa > 0 ? round(($sudahSelesai / $totalSiswa) * 100) : 0;
-        $totalPelanggaranSiswa = $ujian->pesertas()->whereHas('ujianSesi', fn($q) => $q->where('jumlah_pelanggaran', '>', 0))->count();
+        $totalPelanggaranSiswa = $ujian->pesertas()->where(function ($pq) {
+            $pq->where('is_curang', true)
+               ->orWhereHas('ujianSesi', fn($q) => $q->where('jumlah_pelanggaran', '>', 0));
+        })->count();
     @endphp
 
     <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 md:gap-5 w-full">
@@ -401,6 +404,7 @@
                             $jawabansCount = $sesi ? $sesi->jawabans->filter(fn($j) => !empty($j->jawaban_pilihan) || !empty($j->jawaban_teks))->count() : 0;
                             $persenJawab = $totalSoalBank > 0 ? round(($jawabansCount / $totalSoalBank) * 100) : 0;
                             $jmlPelanggaran = (int) ($sesi?->jumlah_pelanggaran ?? 0);
+                            $isCurang = (bool) ($peserta->is_curang);
                         @endphp
                         <tr class="hover:bg-[#f9fafb] dark:hover:bg-[#1f2a3d] transition">
                             <td class="py-3.5 px-4 text-center font-semibold text-gray-400">{{ $index + 1 }}</td>
@@ -455,32 +459,49 @@
                                 @endif
                             </td>
 
-                            {{-- Integritas / Pelanggaran Pindah Tab --}}
+                            {{-- Integritas / Pelanggaran Pindah Tab & Curang --}}
                             <td class="py-3.5 px-4 text-center">
-                                @if(!$sesi)
-                                    <span class="text-gray-400 italic text-[11px]">-</span>
-                                @elseif($jmlPelanggaran >= 3)
-                                    <span
-                                        title="{{ $sesi->terakhir_pelanggaran_at ? 'Terakhir terdeteksi pukul ' . $sesi->terakhir_pelanggaran_at->format('H:i:s') : 'Sesi terkunci karena pelanggaran >= 3x' }}"
-                                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-rose-600 text-white shadow-2xs"
-                                    >
-                                        🔒 Terkunci ({{ $jmlPelanggaran }}x Pindah Tab)
-                                    </span>
-                                @elseif($jmlPelanggaran > 0)
-                                    <span
-                                        title="{{ $sesi->terakhir_pelanggaran_at ? 'Terakhir terdeteksi pukul ' . $sesi->terakhir_pelanggaran_at->format('H:i:s') : 'Terdeteksi keluar tab/aplikasi' }}"
-                                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold {{ $jmlPelanggaran >= 3 ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-amber-100 text-amber-800 border border-amber-300' }}"
-                                    >
-                                        <svg class="w-3.5 h-3.5 text-rose-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                                        </svg>
-                                        {{ $jmlPelanggaran }}x Pindah Tab
-                                    </span>
-                                @else
-                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
-                                        Aman
-                                    </span>
-                                @endif
+                                <div class="inline-flex flex-col items-center gap-1">
+                                    @if($isCurang)
+                                        <span
+                                            title="{{ $peserta->catatan_curang ?: 'Ditandai curang oleh pengawas' }}"
+                                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-rose-700 text-white shadow-2xs"
+                                        >
+                                            🚩 Curang
+                                        </span>
+                                    @endif
+
+                                    @if(!$sesi && !$isCurang)
+                                        <span class="text-gray-400 italic text-[11px]">-</span>
+                                    @elseif($jmlPelanggaran >= 3)
+                                        <span
+                                            title="{{ $sesi->terakhir_pelanggaran_at ? 'Terakhir terdeteksi pukul ' . $sesi->terakhir_pelanggaran_at->format('H:i:s') : 'Sesi terkunci karena pelanggaran >= 3x' }}"
+                                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-rose-600 text-white shadow-2xs"
+                                        >
+                                            🔒 Terkunci ({{ $jmlPelanggaran }}x Pindah Tab)
+                                        </span>
+                                    @elseif($jmlPelanggaran > 0)
+                                        <span
+                                            title="{{ $sesi->terakhir_pelanggaran_at ? 'Terakhir terdeteksi pukul ' . $sesi->terakhir_pelanggaran_at->format('H:i:s') : 'Terdeteksi keluar tab/aplikasi' }}"
+                                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold {{ $jmlPelanggaran >= 3 ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-amber-100 text-amber-800 border border-amber-300' }}"
+                                        >
+                                            <svg class="w-3.5 h-3.5 text-rose-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                                            </svg>
+                                            {{ $jmlPelanggaran }}x Pindah Tab
+                                        </span>
+                                    @elseif(!$isCurang)
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                                            Aman
+                                        </span>
+                                    @endif
+
+                                    @if($isCurang && $peserta->catatan_curang)
+                                        <span class="text-[10px] font-semibold text-rose-700 dark:text-rose-400 max-w-[180px] truncate" title="{{ $peserta->catatan_curang }}">
+                                            {{ $peserta->catatan_curang }}
+                                        </span>
+                                    @endif
+                                </div>
                             </td>
 
                             {{-- Waktu Mulai --}}
@@ -502,6 +523,16 @@
                             {{-- Aksi Pengawas --}}
                             <td class="py-3.5 px-4 text-center">
                                 <div class="inline-flex items-center gap-1">
+                                    {{-- Tandai Curang --}}
+                                    <button
+                                        type="button"
+                                        wire:click="bukaModalCurang({{ $peserta->id }})"
+                                        title="{{ $isCurang ? 'Edit / Batalkan Tanda Curang' : 'Tandai Siswa Curang' }}"
+                                        class="px-2 py-1 rounded-lg text-[11px] font-extrabold border transition cursor-pointer {{ $isCurang ? 'bg-rose-700 text-white border-rose-800' : 'text-rose-700 bg-rose-50 hover:bg-rose-100 border-rose-200/70' }}"
+                                    >
+                                        {{ $isCurang ? 'Curang ✓' : 'Curang' }}
+                                    </button>
+
                                     {{-- Tambah Waktu +10 Menit (Jika sudah punya sesi) --}}
                                     @if($peserta->ujianSesi)
                                         <button
@@ -683,6 +714,97 @@
                         Tutup
                     </button>
                 </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- 6. MODAL TANDAI SISWA CURANG --}}
+    @if($this->curangPeserta)
+        @php
+            $cPeserta = $this->curangPeserta;
+            $cSiswa = $cPeserta->siswa;
+            $cAlasanList = [
+                'Membawa / menggunakan HP saat ujian',
+                'Membuka catatan / contekan',
+                'Menyontek / bekerja sama dengan peserta lain',
+                'Membuka aplikasi atau tab terlarang',
+            ];
+        @endphp
+        <div class="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+            <div class="bg-white dark:bg-[#1a2231] border border-rose-200 dark:border-rose-800 rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl">
+                <div class="p-4 sm:p-5 border-b border-rose-100 dark:border-rose-900/50 bg-rose-50/70 dark:bg-rose-950/30 flex items-center justify-between gap-3">
+                    <div>
+                        <div class="text-[11px] font-extrabold uppercase tracking-wider text-rose-700 dark:text-rose-400">
+                            Catatan Pelanggaran / Kecurangan
+                        </div>
+                        <h3 class="text-base font-black text-gray-900 dark:text-white mt-0.5">
+                            {{ $cSiswa?->nama ?: 'Siswa' }}
+                            <span class="text-xs font-semibold text-gray-500">(NIS: {{ $cSiswa?->nis ?: '-' }})</span>
+                        </h3>
+                    </div>
+                    <button type="button" wire:click="tutupModalCurang" class="p-1.5 rounded-lg text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700 cursor-pointer">&times;</button>
+                </div>
+
+                <form wire:submit.prevent="simpanTandaiCurang" class="p-4 sm:p-5 space-y-4 text-xs">
+                    <div>
+                        <div class="font-bold text-gray-700 dark:text-gray-300 mb-1.5">Pilih Cepat Jenis Kecurangan:</div>
+                        <div class="flex flex-wrap gap-1.5">
+                            @foreach($cAlasanList as $presetAlasan)
+                                <button
+                                    type="button"
+                                    wire:click="$set('curangCatatan', @js($presetAlasan))"
+                                    class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer {{ $curangCatatan === $presetAlasan ? 'bg-rose-700 text-white border-rose-800' : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100' }}"
+                                >
+                                    {{ $presetAlasan }}
+                                </button>
+                            @endforeach
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block font-bold text-gray-700 dark:text-gray-300 mb-1">Alasan / Keterangan Kecurangan</label>
+                        <textarea
+                            rows="3"
+                            wire:model="curangCatatan"
+                            placeholder="Tuliskan bentuk kecurangan yang dilakukan siswa..."
+                            class="w-full px-3 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs"
+                            required
+                        ></textarea>
+                        @error('curangCatatan')
+                            <p class="mt-1 text-[11px] font-bold text-rose-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    @if($cPeserta->ujianSesi && $cPeserta->ujianSesi->status === 'mengerjakan')
+                        <label class="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 cursor-pointer">
+                            <input type="checkbox" wire:model="curangKunciSesi" class="mt-0.5 rounded border-amber-400 text-rose-600" />
+                            <span class="text-xs text-amber-900 dark:text-amber-200">
+                                <strong>Kunci layar ujian siswa sekarang</strong><br>
+                                <span class="text-[11px]">Layar ujian siswa akan terkunci sampai pengawas menekan Reset Login / Buka Kunci.</span>
+                            </span>
+                        </label>
+                    @endif
+
+                    <div class="pt-3 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between gap-2">
+                        @if($cPeserta->is_curang)
+                            <button
+                                type="button"
+                                wire:click="batalkanTandaiCurang"
+                                wire:confirm="Hapus penandaan curang untuk {{ $cSiswa?->nama }}?"
+                                class="px-3.5 py-2 rounded-xl text-xs font-bold bg-gray-100 hover:bg-gray-200 text-gray-700 cursor-pointer"
+                            >
+                                Batalkan Tanda Curang
+                            </button>
+                        @endif
+
+                        <div class="flex items-center gap-2 ml-auto">
+                            <button type="button" wire:click="tutupModalCurang" class="px-4 py-2 rounded-xl text-xs font-bold bg-gray-100 text-gray-600 cursor-pointer">Tutup</button>
+                            <button type="submit" class="px-4 py-2 rounded-xl text-xs font-bold bg-rose-700 hover:bg-rose-800 text-white cursor-pointer">
+                                {{ $cPeserta->is_curang ? 'Perbarui Catatan Curang' : 'Simpan Tanda Curang' }}
+                            </button>
+                        </div>
+                    </div>
+                </form>
             </div>
         </div>
     @endif

@@ -448,7 +448,12 @@
                                 {{ $peserta->siswa?->nis ?: '-' }}
                             </td>
                             <td class="py-3.5 px-4 font-semibold text-gray-900 dark:text-white">
-                                {{ $peserta->siswa?->nama ?: ($peserta->user?->name ?: '-') }}
+                                <div>{{ $peserta->siswa?->nama ?: ($peserta->user?->name ?: '-') }}</div>
+                                @if($peserta->is_curang)
+                                    <div class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-300">
+                                        🚩 Curang{{ $peserta->catatan_curang ? ': ' . $peserta->catatan_curang : '' }}
+                                    </div>
+                                @endif
                             </td>
                             <td class="py-3.5 px-4">
                                 <span class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200/50 dark:border-blue-500/20">

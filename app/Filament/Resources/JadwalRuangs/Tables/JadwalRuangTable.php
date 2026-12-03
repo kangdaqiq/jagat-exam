@@ -234,7 +234,7 @@ class JadwalRuangTable
                             'usernames_tidak_hadir' => $existing?->usernames_tidak_hadir ?? $stats['usernames_tidak_hadir'],
                             'jumlah_hadir' => $existing?->jumlah_hadir ?? $stats['hadir'],
                             'jumlah_tidak_hadir' => $existing?->jumlah_tidak_hadir ?? $stats['tidak_hadir'],
-                            'catatan' => $existing?->catatan ?: ($record->catatan ?: 'Pelaksanaan ujian berjalan tertib, aman, dan lancar tanpa kendala.'),
+                            'catatan' => $existing?->catatan ?: ($record->catatan ?: ($record->getCurangNotesSummary() ?: 'Pelaksanaan ujian berjalan tertib, aman, dan lancar tanpa kendala.')),
                             'nama_pengawas' => $existing?->nama_pengawas ?: ($record->pengawas?->name ?: ''),
                             'nip_pengawas' => (in_array($existing?->nip_pengawas, ['198705122010012004', '198001012005011001', '-'])) ? '' : ($existing?->nip_pengawas ?: ($record->pengawas?->nip ?: '')),
                             'nama_ketua_ujian' => $existing?->nama_ketua_ujian ?: \App\Models\Setting::getKetuaUjianFor()['nama'],

@@ -35,6 +35,9 @@ class PortalPengawas extends Component
     public string $filterStatus = 'all'; // 'all' | 'SEDANG_MENGERJAKAN' | 'BELUM_MULAI' | 'SELESAI' | 'PELANGGARAN'
     public ?int $filterKelas = null;
     public ?int $selectedPesertaId = null;
+    public ?int $curangPesertaId = null;
+    public string $curangCatatan = '';
+    public bool $curangKunciSesi = false;
     public ?int $bapJadwalRuangId = null;
     public array $bapForm = [];
     public ?string $flashMessage = null;
@@ -86,6 +89,7 @@ class PortalPengawas extends Component
         $this->filterStatus = 'all';
         $this->filterKelas = null;
         $this->selectedPesertaId = null;
+        $this->curangPesertaId = null;
         $this->flashMessage = null;
     }
 
@@ -103,6 +107,7 @@ class PortalPengawas extends Component
         $this->filterStatus = 'all';
         $this->filterKelas = null;
         $this->selectedPesertaId = null;
+        $this->curangPesertaId = null;
         $this->flashMessage = null;
     }
 
@@ -120,6 +125,7 @@ class PortalPengawas extends Component
         $this->filterStatus = 'all';
         $this->filterKelas = null;
         $this->selectedPesertaId = null;
+        $this->curangPesertaId = null;
         $this->flashMessage = null;
     }
 
@@ -129,6 +135,7 @@ class PortalPengawas extends Component
         $this->selectedRuangId = null;
         $this->selectedJadwalRuangId = null;
         $this->selectedPesertaId = null;
+        $this->curangPesertaId = null;
         $this->flashMessage = null;
     }
 
@@ -358,6 +365,7 @@ class PortalPengawas extends Component
                 'ujian.mapel',
                 'ujian.bankSoal' => fn ($q) => $q->withCount('soals'),
                 'ujianSesi.jawabans',
+                'ditandaiCurangOleh',
             ])
                 ->whereIn('ujian_id', $ujianIds)
                 ->whereIn('siswa_id', $siswas->pluck('id')->all())
@@ -398,8 +406,9 @@ class PortalPengawas extends Component
             $status = $pesertaAktif?->status ?: 'BELUM_MULAI';
             $sesi = $pesertaAktif?->ujianSesi;
             $jmlPelanggaran = (int) ($sesi?->jumlah_pelanggaran ?? 0);
+            $isCurang = (bool) ($pesertaAktif?->is_curang) || $siswaPesertas->contains('is_curang', true);
 
-            if ($this->filterStatus === 'PELANGGARAN' && $jmlPelanggaran <= 0) {
+            if ($this->filterStatus === 'PELANGGARAN' && $jmlPelanggaran <= 0 && ! $isCurang) {
                 continue;
             } elseif ($this->filterStatus !== 'all' && $this->filterStatus !== 'PELANGGARAN' && $status !== $this->filterStatus) {
                 continue;
@@ -541,7 +550,7 @@ class PortalPengawas extends Component
             'usernames_tidak_hadir' => is_array($existingBap?->usernames_tidak_hadir)
                 ? implode(', ', $existingBap->usernames_tidak_hadir)
                 : implode(', ', $stats['usernames_tidak_hadir']),
-            'catatan' => $existingBap?->catatan ?: 'Pelaksanaan ujian berlangsung tertib, aman, dan lancar tanpa kendala.',
+            'catatan' => $existingBap?->catatan ?: ($jr->getCurangNotesSummary() ?: 'Pelaksanaan ujian berlangsung tertib, aman, dan lancar tanpa kendala.'),
             'nama_pengawas' => $existingBap?->nama_pengawas ?: ($jr->pengawas?->name ?: ''),
             'nip_pengawas' => $nipPengawas ?: ($jr->pengawas?->nip ?: ''),
             'nama_ketua_ujian' => $existingBap?->nama_ketua_ujian ?: $ketuaInfo['nama'],
@@ -754,7 +763,7 @@ class PortalPengawas extends Component
         // Ambil seluruh UjianPeserta milik siswa di ruangan ini untuk jadwal ujian yang aktif
         $pesertasMap = collect();
         if (!empty($activeUjianIds) && $siswas->isNotEmpty()) {
-            $pesertas = UjianPeserta::with(['ujian.mapel', 'ujian.bankSoal' => fn ($q) => $q->withCount('soals'), 'ujianSesi.jawabans'])
+            $pesertas = UjianPeserta::with(['ujian.mapel', 'ujian.bankSoal' => fn ($q) => $q->withCount('soals'), 'ujianSesi.jawabans', 'ditandaiCurangOleh'])
                 ->whereIn('ujian_id', $activeUjianIds)
                 ->whereIn('siswa_id', $siswas->pluck('id')->all())
                 ->get();
@@ -790,8 +799,9 @@ class PortalPengawas extends Component
             $status = $peserta?->status ?: 'BELUM_MULAI';
             $sesi = $peserta?->ujianSesi;
             $jmlPelanggaran = (int) ($sesi?->jumlah_pelanggaran ?? 0);
+            $isCurang = (bool) ($peserta?->is_curang);
 
-            if ($this->filterStatus === 'PELANGGARAN' && $jmlPelanggaran <= 0) {
+            if ($this->filterStatus === 'PELANGGARAN' && $jmlPelanggaran <= 0 && ! $isCurang) {
                 continue;
             } elseif ($this->filterStatus !== 'all' && $this->filterStatus !== 'PELANGGARAN' && $status !== $this->filterStatus) {
                 continue;
@@ -887,7 +897,7 @@ class PortalPengawas extends Component
         }
 
         $query = $ujian->pesertas()
-            ->with(['siswa.kelas', 'siswa.ruangUjian', 'user', 'ujianSesi.jawabans'])
+            ->with(['siswa.kelas', 'siswa.ruangUjian', 'user', 'ujianSesi.jawabans', 'ditandaiCurangOleh'])
             ->join('siswas', 'ujian_pesertas.siswa_id', '=', 'siswas.id')
             ->select('ujian_pesertas.*');
 
@@ -900,8 +910,11 @@ class PortalPengawas extends Component
         }
 
         if ($this->filterStatus === 'PELANGGARAN') {
-            $query->whereHas('ujianSesi', function ($q) {
-                $q->where('jumlah_pelanggaran', '>', 0);
+            $query->where(function ($pq) {
+                $pq->where('ujian_pesertas.is_curang', true)
+                   ->orWhereHas('ujianSesi', function ($q) {
+                       $q->where('jumlah_pelanggaran', '>', 0);
+                   });
             });
         } elseif ($this->filterStatus !== 'all') {
             $query->where('ujian_pesertas.status', $this->filterStatus);
@@ -1082,6 +1095,10 @@ class PortalPengawas extends Component
 
         $peserta->update([
             'status' => 'BELUM_MULAI',
+            'is_curang' => false,
+            'catatan_curang' => null,
+            'ditandai_curang_at' => null,
+            'ditandai_curang_by' => null,
             'ujian_sesi_id' => null,
             'nilai' => null,
             'waktu_mulai' => null,
@@ -1176,6 +1193,96 @@ class PortalPengawas extends Component
     public function tutupLembarJawaban(): void
     {
         $this->selectedPesertaId = null;
+    }
+
+    public function getCurangPesertaProperty(): ?UjianPeserta
+    {
+        if (! $this->curangPesertaId) {
+            return null;
+        }
+
+        return UjianPeserta::with(['siswa.kelas', 'ujian.mapel', 'ujianSesi', 'ditandaiCurangOleh'])
+            ->find($this->curangPesertaId);
+    }
+
+    public function bukaModalCurang(int $pesertaId): void
+    {
+        $user = Auth::user();
+        if (! $user || (! $user->isGuru() && ! $user->isAdmin())) {
+            return;
+        }
+
+        $peserta = UjianPeserta::with(['ujianSesi'])->find($pesertaId);
+        if (! $peserta) {
+            return;
+        }
+
+        $this->curangPesertaId = $peserta->id;
+        $this->curangCatatan = (string) ($peserta->catatan_curang ?? '');
+        $this->curangKunciSesi = false;
+        $this->resetErrorBag('curangCatatan');
+    }
+
+    public function tutupModalCurang(): void
+    {
+        $this->curangPesertaId = null;
+        $this->curangCatatan = '';
+        $this->curangKunciSesi = false;
+        $this->resetErrorBag('curangCatatan');
+    }
+
+    public function simpanTandaiCurang(): void
+    {
+        $user = Auth::user();
+        if (! $user || (! $user->isGuru() && ! $user->isAdmin())) {
+            return;
+        }
+
+        $peserta = UjianPeserta::with(['siswa', 'ujianSesi'])->find($this->curangPesertaId);
+        if (! $peserta) {
+            $this->tutupModalCurang();
+            return;
+        }
+
+        $this->validate([
+            'curangCatatan' => 'required|string|min:3|max:500',
+        ], [
+            'curangCatatan.required' => 'Silakan pilih atau tuliskan alasan/keterangan kecurangan siswa.',
+            'curangCatatan.min' => 'Keterangan kecurangan minimal 3 karakter.',
+        ]);
+
+        $peserta->tandaiCurang($this->curangCatatan, $user->id, $this->curangKunciSesi);
+        $peserta->refresh();
+
+        $nama = $peserta->siswa?->nama ?: 'Siswa';
+        $this->flashType = 'warning';
+        $this->flashMessage = $this->curangKunciSesi && $peserta->ujianSesi
+            ? "{$nama} ditandai curang dan lembar ujiannya telah dikunci sementara."
+            : "{$nama} berhasil ditandai curang ({$peserta->catatan_curang}).";
+
+        $this->tutupModalCurang();
+    }
+
+    public function batalkanTandaiCurang(?int $pesertaId = null): void
+    {
+        $user = Auth::user();
+        if (! $user || (! $user->isGuru() && ! $user->isAdmin())) {
+            return;
+        }
+
+        $targetId = $pesertaId ?: $this->curangPesertaId;
+        $peserta = $targetId ? UjianPeserta::with('siswa')->find($targetId) : null;
+        if (! $peserta) {
+            $this->tutupModalCurang();
+            return;
+        }
+
+        $peserta->batalTandaiCurang();
+
+        $nama = $peserta->siswa?->nama ?: 'Siswa';
+        $this->flashType = 'info';
+        $this->flashMessage = "Penandaan curang untuk {$nama} telah dibatalkan.";
+        $this->tutupModalCurang();
     }
 
     public function getTugasJadwalHariIniProperty()

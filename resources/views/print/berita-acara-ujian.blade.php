@@ -223,7 +223,7 @@
         $pesertaTidakHadir = $pesertas->where('status', 'BELUM_MULAI');
         $jumlahHadir = $pesertaHadir->count();
         $jumlahTidakHadir = $pesertaTidakHadir->count();
-        $pesertaPelanggaran = $pesertas->filter(fn($p) => ($p->ujianSesi?->jumlah_pelanggaran ?? 0) > 0);
+        $pesertaPelanggaran = $pesertas->filter(fn($p) => (bool) $p->is_curang || (($p->ujianSesi?->jumlah_pelanggaran ?? 0) > 0));
         $tanggalUjian = $ujian->tanggal ?: now();
         $hariIndonesia = match($tanggalUjian->dayOfWeek) {
             0 => 'Minggu',
@@ -357,7 +357,7 @@
         <div class="section-title">B. Catatan Kejadian / Log Integritas Pelaksanaan Ujian</div>
         @if($pesertaPelanggaran->isEmpty())
             <p style="padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; font-size: 11px;">
-                Pelaksanaan ujian berjalan dengan <strong>aman, tertib, dan lancar</strong> tanpa ditemukan indikasi pelanggaran berpindah tab/aplikasi.
+                Pelaksanaan ujian berjalan dengan <strong>aman, tertib, dan lancar</strong> tanpa ditemukan indikasi kecurangan atau pelanggaran berpindah tab/aplikasi.
             </p>
         @else
             <table class="data-table">
@@ -367,19 +367,29 @@
                         <th style="width: 100px;">NIS</th>
                         <th>Nama Siswa</th>
                         <th style="width: 90px;">Kelas</th>
-                        <th style="width: 140px;">Jumlah Pindah Tab</th>
+                        <th style="width: 220px;">Jenis Pelanggaran / Catatan Pengawas</th>
                         <th style="width: 130px;">Terakhir Terdeteksi</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach($pesertaPelanggaran->values() as $idx => $plg)
+                        @php
+                            $keteranganParts = [];
+                            if ($plg->is_curang) {
+                                $keteranganParts[] = 'Ditandai Curang: ' . ($plg->catatan_curang ?: 'Terindikasi curang');
+                            }
+                            if (($plg->ujianSesi?->jumlah_pelanggaran ?? 0) > 0) {
+                                $keteranganParts[] = $plg->ujianSesi->jumlah_pelanggaran . 'x Pindah Tab';
+                            }
+                            $waktuLog = $plg->ditandai_curang_at ?: $plg->ujianSesi?->terakhir_pelanggaran_at;
+                        @endphp
                         <tr>
                             <td style="text-align: center;">{{ $idx + 1 }}</td>
                             <td style="text-align: center; font-family: monospace;">{{ $plg->siswa?->nis ?: '-' }}</td>
                             <td><strong>{{ $plg->siswa?->nama ?: '-' }}</strong></td>
                             <td style="text-align: center;">{{ $plg->siswa?->kelas?->nama_kelas ?: '-' }}</td>
-                            <td style="text-align: center; font-weight: 700; color: #be123c;">{{ $plg->ujianSesi?->jumlah_pelanggaran }}x Pindah Tab</td>
-                            <td style="text-align: center;">{{ $plg->ujianSesi?->terakhir_pelanggaran_at ? $plg->ujianSesi->terakhir_pelanggaran_at->format('H:i:s') . ' WIB' : '-' }}</td>
+                            <td style="font-weight: 700; color: #be123c;">{{ implode(' • ', $keteranganParts) }}</td>
+                            <td style="text-align: center;">{{ $waktuLog ? $waktuLog->format('H:i:s') . ' WIB' : '-' }}</td>
                         </tr>
                     @endforeach
                 </tbody>

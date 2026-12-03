@@ -320,7 +320,14 @@
                     <tr>
                         <td class="text-center">{{ $idx + 1 }}</td>
                         <td class="font-mono font-bold">{{ $p->siswa?->nis ?: '-' }}</td>
-                        <td style="font-weight: 600;">{{ $p->siswa?->nama ?: ($p->user?->name ?: '-') }}</td>
+                        <td style="font-weight: 600;">
+                            {{ $p->siswa?->nama ?: ($p->user?->name ?: '-') }}
+                            @if($p->is_curang)
+                                <div style="font-size: 10px; color: #be123c; font-weight: 700;">
+                                    [TERINDIKASI CURANG{{ $p->catatan_curang ? ': ' . $p->catatan_curang : '' }}]
+                                </div>
+                            @endif
+                        </td>
                         <td>{{ $p->siswa?->kelas?->nama_kelas ?: '-' }}</td>
                         <td class="text-center">
                             @if($p->status === 'SELESAI')

@@ -29,6 +29,9 @@ class PengawasanUjian extends Page
     public string $filterStatus = 'all';
     public ?int $filterKelas = null;
     public ?int $selectedPesertaId = null;
+    public ?int $curangPesertaId = null;
+    public string $curangCatatan = '';
+    public bool $curangKunciSesi = false;
 
     public function mount(int | string $record): void
     {
@@ -47,7 +50,7 @@ class PengawasanUjian extends Page
         }
 
         $query = $this->ujian->pesertas()
-            ->with(['siswa.kelas', 'user', 'ujianSesi.jawabans'])
+            ->with(['siswa.kelas', 'user', 'ujianSesi.jawabans', 'ditandaiCurangOleh'])
             ->join('siswas', 'ujian_pesertas.siswa_id', '=', 'siswas.id')
             ->select('ujian_pesertas.*');
 
@@ -60,8 +63,11 @@ class PengawasanUjian extends Page
         }
 
         if ($this->filterStatus === 'PELANGGARAN') {
-            $query->whereHas('ujianSesi', function ($q) {
-                $q->where('jumlah_pelanggaran', '>', 0);
+            $query->where(function ($pq) {
+                $pq->where('ujian_pesertas.is_curang', true)
+                   ->orWhereHas('ujianSesi', function ($q) {
+                       $q->where('jumlah_pelanggaran', '>', 0);
+                   });
             });
         } elseif ($this->filterStatus !== 'all') {
             $query->where('ujian_pesertas.status', $this->filterStatus);
@@ -226,6 +232,10 @@ class PengawasanUjian extends Page
         // Reset status peserta kembali ke BELUM_MULAI dan bersihkan nilai serta riwayat waktu
         $peserta->update([
             'status' => 'BELUM_MULAI',
+            'is_curang' => false,
+            'catatan_curang' => null,
+            'ditandai_curang_at' => null,
+            'ditandai_curang_by' => null,
             'ujian_sesi_id' => null,
             'nilai' => null,
             'waktu_mulai' => null,
@@ -315,6 +325,86 @@ class PengawasanUjian extends Page
     public function tutupLembarJawaban(): void
     {
         $this->selectedPesertaId = null;
+    }
+
+    public function getCurangPesertaProperty(): ?UjianPeserta
+    {
+        if (! $this->curangPesertaId) {
+            return null;
+        }
+
+        return UjianPeserta::with(['siswa.kelas', 'ujian.mapel', 'ujianSesi', 'ditandaiCurangOleh'])
+            ->find($this->curangPesertaId);
+    }
+
+    public function bukaModalCurang(int $pesertaId): void
+    {
+        $peserta = UjianPeserta::with(['ujianSesi'])->find($pesertaId);
+        if (! $peserta) {
+            return;
+        }
+
+        $this->curangPesertaId = $peserta->id;
+        $this->curangCatatan = (string) ($peserta->catatan_curang ?? '');
+        $this->curangKunciSesi = false;
+        $this->resetErrorBag('curangCatatan');
+    }
+
+    public function tutupModalCurang(): void
+    {
+        $this->curangPesertaId = null;
+        $this->curangCatatan = '';
+        $this->curangKunciSesi = false;
+        $this->resetErrorBag('curangCatatan');
+    }
+
+    public function simpanTandaiCurang(): void
+    {
+        $peserta = UjianPeserta::with(['siswa', 'ujianSesi'])->find($this->curangPesertaId);
+        if (! $peserta) {
+            $this->tutupModalCurang();
+            return;
+        }
+
+        $this->validate([
+            'curangCatatan' => 'required|string|min:3|max:500',
+        ], [
+            'curangCatatan.required' => 'Silakan pilih atau tuliskan alasan/keterangan kecurangan siswa.',
+            'curangCatatan.min' => 'Keterangan kecurangan minimal 3 karakter.',
+        ]);
+
+        $peserta->tandaiCurang($this->curangCatatan, auth()->id(), $this->curangKunciSesi);
+        $peserta->refresh();
+
+        $nama = $peserta->siswa?->nama ?: 'Siswa';
+        Notification::make()
+            ->title('Siswa Ditandai Curang')
+            ->body($this->curangKunciSesi && $peserta->ujianSesi
+                ? "{$nama} ditandai curang dan lembar ujiannya telah dikunci sementara."
+                : "{$nama} ditandai curang ({$peserta->catatan_curang}).")
+            ->warning()
+            ->send();
+
+        $this->tutupModalCurang();
+    }
+
+    public function batalkanTandaiCurang(): void
+    {
+        $peserta = $this->curangPesertaId ? UjianPeserta::with('siswa')->find($this->curangPesertaId) : null;
+        if (! $peserta) {
+            $this->tutupModalCurang();
+            return;
+        }
+
+        $peserta->batalTandaiCurang();
+
+        Notification::make()
+            ->title('Tanda Curang Dibatalkan')
+            ->body("Penandaan curang untuk {$peserta->siswa?->nama} telah dihapus.")
+            ->info()
+            ->send();
+
+        $this->tutupModalCurang();
     }
 
     protected function getHeaderActions(): array

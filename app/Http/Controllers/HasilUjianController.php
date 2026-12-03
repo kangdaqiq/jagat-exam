@@ -259,7 +259,7 @@ class HasilUjianController extends Controller
         }
 
         $pesertas = $ujian->pesertas()
-            ->with(['siswa.kelas', 'user'])
+            ->with(['siswa.kelas', 'user', 'ujianSesi', 'ditandaiCurangOleh'])
             ->join('siswas', 'ujian_pesertas.siswa_id', '=', 'siswas.id')
             ->select('ujian_pesertas.*')
             ->orderBy('siswas.nama', 'asc')
@@ -282,9 +282,15 @@ class HasilUjianController extends Controller
                 'Waktu Mulai',
                 'Waktu Selesai',
                 'Nilai Akhir',
+                'Status Integritas',
+                'Catatan Pengawas',
             ]);
 
             foreach ($pesertas as $index => $p) {
+                $statusIntegritas = $p->is_curang
+                    ? 'CURANG'
+                    : ((($p->ujianSesi?->jumlah_pelanggaran ?? 0) > 0) ? "{$p->ujianSesi->jumlah_pelanggaran}x Pindah Tab" : 'Aman');
+
                 fputcsv($handle, [
                     $index + 1,
                     $p->siswa?->nis ?: '-',
@@ -294,6 +300,8 @@ class HasilUjianController extends Controller
                     $p->waktu_mulai ? $p->waktu_mulai->format('Y-m-d H:i:s') : '-',
                     $p->waktu_selesai ? $p->waktu_selesai->format('Y-m-d H:i:s') : '-',
                     $p->nilai !== null ? (float) $p->nilai : 0,
+                    $statusIntegritas,
+                    $p->catatan_curang ?: '-',
                 ]);
             }
 
@@ -632,7 +640,7 @@ class HasilUjianController extends Controller
         $ujian->loadMissing(['mapel', 'guru', 'kelas', 'bankSoal']);
 
         $pesertas = $ujian->pesertas()
-            ->with(['siswa.kelas', 'user', 'ujianSesi'])
+            ->with(['siswa.kelas', 'user', 'ujianSesi', 'ditandaiCurangOleh'])
             ->join('siswas', 'ujian_pesertas.siswa_id', '=', 'siswas.id')
             ->select('ujian_pesertas.*')
             ->orderBy('siswas.nama', 'asc')
