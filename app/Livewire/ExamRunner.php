@@ -231,16 +231,7 @@ class ExamRunner extends Component
         if (!$this->sesi) return;
 
         $this->violationCount = (int) ($this->sesi->jumlah_pelanggaran ?? 0);
-
-        // Ambil semua jawaban yang sudah ada
-        $jawabans = $this->sesi->jawabans()->get();
-        foreach ($jawabans as $j) {
-            $this->userAnswers[$j->soal_id] = [
-                'pilihan' => $j->jawaban_pilihan,
-                'teks' => $j->jawaban_teks,
-                'is_ragu' => (bool) $j->is_ragu,
-            ];
-        }
+        $this->refreshUserAnswersFromDb();
 
         $this->currentIndex = 0;
         $this->dispatch('soal-rendered');
@@ -775,22 +766,69 @@ class ExamRunner extends Component
     }
 
     /**
+     * Muat ulang cache jawaban in-memory dari database agar tidak tertinggal dari renderless sync.
+     */
+    protected function refreshUserAnswersFromDb(): void
+    {
+        if (! $this->sesi) {
+            return;
+        }
+
+        $jawabans = $this->sesi->jawabans()->get();
+        foreach ($jawabans as $j) {
+            $this->userAnswers[$j->soal_id] = [
+                'pilihan' => $j->jawaban_pilihan,
+                'teks' => $j->jawaban_teks,
+                'is_ragu' => (bool) $j->is_ragu,
+            ];
+        }
+    }
+
+    /**
      * Pengumpulan manual oleh siswa: wajib semua soal terjawab DAN waktu sudah berjalan > 50%
      * (kecuali jika waktu ujian memang sudah habis).
      */
-    public function submitUjianManual(): void
+    public function submitUjianManual(): array
     {
-        if (!$this->sesi || $this->is_submitted) return;
+        if (! $this->sesi) {
+            return ['ok' => false, 'message' => 'Sesi ujian tidak ditemukan.'];
+        }
+
+        $this->sesi->refresh();
+        if ($this->is_submitted || $this->sesi->status === 'selesai') {
+            $this->is_submitted = true;
+            $this->showConfirmSubmitModal = false;
+            return ['ok' => true];
+        }
+
+        // Pastikan pengecekan kelengkapan jawaban membaca data terbaru dari database
+        $this->refreshUserAnswersFromDb();
 
         if ($this->sesi->sisaDetik() > 0) {
             $stats = $this->recap;
-            if (($stats['belum'] ?? 0) > 0 || ! $this->sesi->sudahMencapaiMinimalSubmit(0.5)) {
+            if (($stats['belum'] ?? 0) > 0) {
                 $this->showConfirmSubmitModal = false;
-                return;
+                return [
+                    'ok' => false,
+                    'message' => "Masih ada {$stats['belum']} soal yang belum tersimpan di server. Silakan periksa kembali jawaban Anda.",
+                ];
+            }
+
+            if (! $this->sesi->sudahMencapaiMinimalSubmit(0.5)) {
+                $this->showConfirmSubmitModal = false;
+                $sisa = $this->sesi->sisaDetikMenujuMinimalSubmit(0.5);
+                $menit = intdiv($sisa, 60);
+                $detik = sprintf('%02d', $sisa % 60);
+                return [
+                    'ok' => false,
+                    'message' => "Lembar ujian baru dapat dikumpulkan setelah 50% waktu berjalan (tunggu {$menit}:{$detik} lagi).",
+                ];
             }
         }
 
         $this->submitUjianFinal();
+
+        return ['ok' => true];
     }
 
     public function autoSubmitOnTimeout(): void
@@ -881,6 +919,9 @@ class ExamRunner extends Component
             'locked' => $locked,
             'count' => $this->violationCount,
             'end_timestamp' => $this->sesi->waktu_selesai?->timestamp,
+            'remaining_seconds' => $this->sesi->sisaDetik(),
+            'min_submit_remaining' => $this->sesi->sisaDetikMenujuMinimalSubmit(0.5),
+            'total_duration_seconds' => $this->sesi->totalDetik(),
         ];
     }
 

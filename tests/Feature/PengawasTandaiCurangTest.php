@@ -150,12 +150,14 @@ class PengawasTandaiCurangTest extends TestCase
         $this->actingAs($data['siswaUser']);
         $runner = Livewire::test(ExamRunner::class, ['token_sesi' => $data['sesi']->token_sesi]);
         $runner->call('cekStatusSesiServer')
-            ->assertReturned([
-                'finished' => false,
-                'locked' => true,
-                'count' => UjianSesi::MAX_VIOLATION_LOCK,
-                'end_timestamp' => $freshSesi->waktu_selesai?->timestamp,
-            ]);
+            ->assertReturned(function ($res) use ($freshSesi) {
+                return is_array($res)
+                    && ($res['finished'] ?? null) === false
+                    && ($res['locked'] ?? null) === true
+                    && ($res['count'] ?? null) === UjianSesi::MAX_VIOLATION_LOCK
+                    && ($res['end_timestamp'] ?? null) === $freshSesi->waktu_selesai?->timestamp
+                    && isset($res['remaining_seconds'], $res['min_submit_remaining'], $res['total_duration_seconds']);
+            });
         $this->assertTrue($runner->get('showViolationModal'));
         $this->assertGreaterThanOrEqual(UjianSesi::MAX_VIOLATION_LOCK, $runner->get('violationCount'));
     }

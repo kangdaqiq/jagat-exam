@@ -17,6 +17,7 @@
         initialShowViolationModal: {{ $showViolationModal ? 'true' : 'false' }},
         totalDurationSeconds: {{ $sesi ? $sesi->totalDetik() : 3600 }},
         minSubmitSeconds: {{ $sesi ? (int) ceil($sesi->totalDetik() * 0.5) : 1800 }},
+        initialMinSubmitRemaining: {{ $sesi ? $sesi->sisaDetikMenujuMinimalSubmit(0.5) : 1800 }},
         initialRemainingSeconds: {{ $sesi ? $sesi->sisaDetik() : 3600 }}
     })"
     style="min-height: 100vh; display: flex; flex-direction: column; background: #f1f5f9; color: #1e293b; font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;"
@@ -825,7 +826,12 @@
                                 this.updateTimer();
                             }, 1000);
                             window.addEventListener('cbt-update-end-timestamp', (e) => {
-                                if (e.detail && typeof e.detail === 'number') {
+                                if (e.detail && typeof e.detail === 'object' && typeof e.detail.remainingSeconds === 'number') {
+                                    // Gunakan sisa detik langsung dari server agar kebal terhadap jam perangkat yang meleset
+                                    this.serverRemaining = Math.max(0, e.detail.remainingSeconds);
+                                    this.clientStartMs = Date.now();
+                                    this.updateTimer();
+                                } else if (e.detail && typeof e.detail === 'number') {
                                     // Hitung ulang serverRemaining dari timestamp server baru
                                     const nowUnix = Math.floor(Date.now() / 1000);
                                     this.serverRemaining = Math.max(0, e.detail - nowUnix);
@@ -1122,9 +1128,11 @@
                             <div style="display: flex; flex-direction: column; gap: 8px;">
                                 <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #475569;">Ketik Jawaban Anda:</label>
                                 <input
+                                    data-text-soal-id="{{ $soal->id }}"
                                     :value="answers[{{ $soal->id }}]?.teks || ''"
                                     type="text"
                                     @input.debounce.400ms="simpanTeks({{ $soal->id }}, $event.target.value)"
+                                    @blur="simpanTeks({{ $soal->id }}, $event.target.value)"
                                     placeholder="Ketik jawaban singkat / angka di sini..."
                                     :style="{ fontSize: zoomLevel === 'lg' ? '17px' : (zoomLevel === 'sm' ? '13px' : '15px') }"
                                     style="width: 100%; box-sizing: border-box; font-weight: 700; border-radius: 12px; border: 1.5px solid #cbd5e1; padding: 12px 14px; outline: none; color: #1e293b; background: #fff; min-height: 46px;"
@@ -1139,9 +1147,11 @@
                             <div style="display: flex; flex-direction: column; gap: 8px;">
                                 <label style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #475569;">Tuliskan Lembar Jawaban Uraian Anda:</label>
                                 <textarea
+                                    data-text-soal-id="{{ $soal->id }}"
                                     :value="answers[{{ $soal->id }}]?.teks || ''"
                                     rows="6"
                                     @input.debounce.400ms="simpanTeks({{ $soal->id }}, $event.target.value)"
+                                    @blur="simpanTeks({{ $soal->id }}, $event.target.value)"
                                     placeholder="Tuliskan argumen, rumus, atau penjelasan rinci Anda di sini..."
                                     :style="{ fontSize: zoomLevel === 'lg' ? '15px' : (zoomLevel === 'sm' ? '12px' : '14px') }"
                                     style="width: 100%; box-sizing: border-box; border-radius: 12px; border: 1.5px solid #cbd5e1; padding: 12px 14px; outline: none; color: #1e293b; background: #fff; line-height: 1.65; resize: vertical; font-family: inherit;"
@@ -1192,7 +1202,7 @@
                         @else
                             <button
                                 type="button"
-                                @click="if (canSubmit) showConfirmSubmitModal = true"
+                                @click="openConfirmSubmit()"
                                 :disabled="!canSubmit"
                                 class="exam-nav-btn exam-nav-btn-finish"
                                 :class="!canSubmit ? 'is-disabled' : ''"
@@ -1272,7 +1282,7 @@
             <div style="padding: 14px 18px; border-top: 1px solid #f1f5f9; background: #f8fafc;">
                 <button
                     type="button"
-                    @click="if (canSubmit) showConfirmSubmitModal = true"
+                    @click="openConfirmSubmit()"
                     :disabled="!canSubmit"
                     class="exam-btn-finish-custom"
                     :class="!canSubmit ? 'is-disabled' : ''"
@@ -1364,7 +1374,7 @@
                 </button>
                 <button
                     type="button"
-                    @click="if (canSubmit) { showDaftarSoalMobile = false; showConfirmSubmitModal = true; }"
+                    @click="openConfirmSubmit()"
                     :disabled="!canSubmit"
                     class="exam-btn-finish-custom"
                     :class="!canSubmit ? 'is-disabled' : ''"
@@ -1383,7 +1393,7 @@
     <div
         x-show="showConfirmSubmitModal"
         x-cloak
-        @click.self="showConfirmSubmitModal = false"
+        @click.self="if (!isSubmitting) showConfirmSubmitModal = false"
         class="exam-confirm-modal-overlay"
     >
         <div style="width: 100%; max-width: 420px; background: #fff; border-radius: 24px; box-shadow: 0 20px 60px rgba(0,0,0,0.2); padding: 24px 20px; text-align: center;">
@@ -1411,17 +1421,24 @@
                 </div>
             </div>
 
-            <div x-show="belumCount > 0" style="padding: 10px 12px; border-radius: 12px; background: #fee2e2; border: 1.5px solid #fca5a5; font-size: 11px; color: #991b1b; text-align: left; margin-bottom: 14px;">
+            <div x-show="belumCount > 0 && !waktuHabis" style="padding: 10px 12px; border-radius: 12px; background: #fee2e2; border: 1.5px solid #fca5a5; font-size: 11px; color: #991b1b; text-align: left; margin-bottom: 14px;">
                 <strong>Perhatian:</strong> Ujian belum dapat dikumpulkan karena masih ada <strong x-text="belumCount + ' soal kosong yang belum dijawab'"></strong>.
+            </div>
+            <div x-show="belumCount > 0 && waktuHabis" style="padding: 10px 12px; border-radius: 12px; background: #eff6ff; border: 1.5px solid #93c5fd; font-size: 11px; color: #1e40af; text-align: left; margin-bottom: 14px;">
+                <strong>Waktu Habis:</strong> Batas waktu telah selesai. Klik <strong>Kirim Jawaban</strong> untuk menyerahkan seluruh jawaban yang sudah tersimpan.
             </div>
             <div x-show="belumCount === 0 && raguCount > 0" style="padding: 10px 12px; border-radius: 12px; background: #fffbeb; border: 1.5px solid #fcd34d; font-size: 11px; color: #78350f; text-align: left; margin-bottom: 14px;">
                 <strong>Catatan:</strong> Semua soal sudah dijawab, namun masih ada <strong x-text="raguCount + ' butir ragu-ragu'"></strong>.
+            </div>
+            <div x-show="submitError" x-cloak style="padding: 10px 12px; border-radius: 12px; background: #fef2f2; border: 1.5px solid #ef4444; font-size: 11px; font-weight: 700; color: #991b1b; text-align: left; margin-bottom: 14px;">
+                <span x-text="submitError"></span>
             </div>
 
             <div style="display: flex; gap: 10px;">
                 <button
                     type="button"
-                    @click="showConfirmSubmitModal = false"
+                    @click="if (!isSubmitting) showConfirmSubmitModal = false"
+                    :disabled="isSubmitting"
                     class="exam-btn-sheet-close"
                     style="flex: 1;"
                 >
@@ -1429,13 +1446,13 @@
                 </button>
                 <button
                     type="button"
-                    @click="if (canSubmit) submitFinal()"
-                    :disabled="!canSubmit"
+                    @click="if (canSubmit && !isSubmitting) submitFinal()"
+                    :disabled="!canSubmit || isSubmitting"
                     class="exam-btn-finish-custom"
-                    :class="!canSubmit ? 'is-disabled' : ''"
+                    :class="(!canSubmit || isSubmitting) ? 'is-disabled' : ''"
                     style="flex: 1.2;"
                 >
-                    Kirim Jawaban &#10003;
+                    <span x-text="isSubmitting ? 'Mengirim Jawaban...' : 'Kirim Jawaban ✓'">Kirim Jawaban &#10003;</span>
                 </button>
             </div>
         </div>
@@ -1553,9 +1570,12 @@ function examRunner($wire, config) {
         zoomLevel: 'md',
         showDaftarSoalMobile: false,
         showConfirmSubmitModal: false,
+        isSubmitting: false,
+        submitError: '',
 
         isOnline: navigator.onLine,
         isSyncing: false,
+        _flushPromise: null,
         pendingSync: [],
         storageKey: 'cbt_answers_' + (config.tokenSesi || 'default'),
         queueKey: 'cbt_queue_' + (config.tokenSesi || 'default'),
@@ -1587,8 +1607,22 @@ function examRunner($wire, config) {
                     }
                     return;
                 }
-                if (res && typeof res.end_timestamp === 'number') {
+                if (res && typeof res.remaining_seconds === 'number') {
+                    this.sisaWaktuDetik = res.remaining_seconds;
+                    this.waktuHabis = res.remaining_seconds <= 0;
+                    window.dispatchEvent(new CustomEvent('cbt-update-end-timestamp', {
+                        detail: { remainingSeconds: res.remaining_seconds }
+                    }));
+                } else if (res && typeof res.end_timestamp === 'number') {
                     window.dispatchEvent(new CustomEvent('cbt-update-end-timestamp', { detail: res.end_timestamp }));
+                }
+                if (res && typeof res.min_submit_remaining === 'number') {
+                    this.minSubmitRemainingBase = res.min_submit_remaining;
+                    this.sisaMinSubmitDetik = res.min_submit_remaining;
+                    this.minSubmitSyncedAtMs = Date.now();
+                }
+                if (res && typeof res.total_duration_seconds === 'number') {
+                    this.totalDurationSeconds = res.total_duration_seconds;
                 }
                 if (res && typeof res.count === 'number') {
                     this.violationCount = res.count;
@@ -1619,6 +1653,8 @@ function examRunner($wire, config) {
                 const s = Number(e.detail);
                 this.sisaWaktuDetik = s;
                 this.waktuHabis = s <= 0;
+                const elapsedSinceSync = Math.floor((Date.now() - this.minSubmitSyncedAtMs) / 1000);
+                this.sisaMinSubmitDetik = Math.max(0, this.minSubmitRemainingBase - elapsedSinceSync);
             });
 
             // Restore dari localStorage jika ada data lokal tersimpan
@@ -1775,40 +1811,65 @@ function examRunner($wire, config) {
         },
 
         async flushQueue() {
-            if (this.pendingSync.length === 0 || this.isSyncing) return;
-            this.isSyncing = true;
-            const batch = [...this.pendingSync];
-            const wire = this.getWire();
-            if (!wire) {
-                console.warn('Livewire $wire instance belum siap, antrean tetap tersimpan.');
-                this.isSyncing = false;
-                return;
+            if (this._flushPromise) {
+                return this._flushPromise;
             }
-            try {
-                const syncRes = await wire.syncBatchJawaban(batch);
-                if (syncRes && syncRes.status === 'finished') {
-                    try {
-                        localStorage.removeItem(this.storageKey);
-                        localStorage.removeItem(this.queueKey);
-                    } catch (e) {}
-                    if (typeof wire.refreshToFinishedState === 'function') {
-                        wire.refreshToFinishedState();
+            if (this.pendingSync.length === 0) {
+                return true;
+            }
+
+            this._flushPromise = (async () => {
+                this.isSyncing = true;
+                const wire = this.getWire();
+                if (!wire) {
+                    console.warn('Livewire $wire instance belum siap, antrean tetap tersimpan.');
+                    return false;
+                }
+
+                try {
+                    while (this.pendingSync.length > 0) {
+                        const batch = [...this.pendingSync];
+                        const batchSet = new Set(batch);
+                        const syncRes = await wire.syncBatchJawaban(batch);
+                        if (syncRes && syncRes.status === 'finished') {
+                            try {
+                                localStorage.removeItem(this.storageKey);
+                                localStorage.removeItem(this.queueKey);
+                            } catch (e) {}
+                            if (typeof wire.refreshToFinishedState === 'function') {
+                                wire.refreshToFinishedState();
+                            }
+                            return true;
+                        }
+                        this.pendingSync = this.pendingSync.filter(q => !batchSet.has(q));
+                        this.isOnline = true;
+                        this.saveLocal();
                     }
-                    return;
+                    return true;
+                } catch (err) {
+                    console.warn('Sinkronisasi latar gagal, disimpan di antrean lokal:', err);
+                    this.isOnline = false;
+                    return false;
+                } finally {
+                    this.isSyncing = false;
+                    this._flushPromise = null;
                 }
-                const syncedIds = new Set(batch.map(b => b.soal_id));
-                this.pendingSync = this.pendingSync.filter(q => !syncedIds.has(q.soal_id));
-                this.isOnline = true;
-                this.saveLocal();
-            } catch (err) {
-                console.warn('Sinkronisasi latar gagal, disimpan di antrean lokal:', err);
-                this.isOnline = false;
-            } finally {
-                this.isSyncing = false;
-                if (this.pendingSync.length > 0 && this.isOnline) {
-                    setTimeout(() => this.flushQueue(), 100);
+            })();
+
+            return this._flushPromise;
+        },
+
+        flushActiveTextInputs() {
+            if (typeof document === 'undefined') return;
+            const fields = document.querySelectorAll('[data-text-soal-id]');
+            fields.forEach((el) => {
+                const soalId = Number(el.getAttribute('data-text-soal-id'));
+                if (!soalId) return;
+                const currentVal = this.answers[soalId]?.teks ?? '';
+                if (el.value !== currentVal) {
+                    this.simpanTeks(soalId, el.value);
                 }
-            }
+            });
         },
 
         pilihOpsi(soalId, label) {
@@ -1956,19 +2017,19 @@ function examRunner($wire, config) {
         },
 
         // Syarat kumpulkan: seluruh butir soal terjawab DAN waktu pengerjaan sudah berjalan > 50% (atau waktu ujian habis)
-        waktuHabis: false,
+        waktuHabis: (config.initialRemainingSeconds ?? 1) <= 0,
         sisaWaktuDetik: config.initialRemainingSeconds ?? null,
         totalDurationSeconds: config.totalDurationSeconds || 3600,
         minSubmitSeconds: config.minSubmitSeconds || 1800,
+        minSubmitRemainingBase: config.initialMinSubmitRemaining ?? (config.minSubmitSeconds || 1800),
+        sisaMinSubmitDetik: config.initialMinSubmitRemaining ?? (config.minSubmitSeconds || 1800),
+        minSubmitSyncedAtMs: Date.now(),
 
         get sisaCountdownSubmit() {
-            if (this.waktuHabis || !this.sisaWaktuDetik) {
+            if (this.waktuHabis) {
                 return 0;
             }
-            // Sisa detik yang harus dilewati sebelum mencapai 50% waktu (misal durasi 60m, min 30m)
-            const sisaWaktuMenujuHabis = this.sisaWaktuDetik;
-            const sisaSebelumBolehKumpul = sisaWaktuMenujuHabis - (this.totalDurationSeconds - this.minSubmitSeconds);
-            return Math.max(0, sisaSebelumBolehKumpul);
+            return Math.max(0, this.sisaMinSubmitDetik);
         },
 
         get countdownFormatted() {
@@ -1979,16 +2040,19 @@ function examRunner($wire, config) {
         },
 
         get canSubmit() {
-            if (this.answeredCount < this.totalSoals) {
-                return false;
-            }
             if (this.waktuHabis) {
                 return true;
+            }
+            if (this.answeredCount < this.totalSoals) {
+                return false;
             }
             return this.sisaCountdownSubmit <= 0;
         },
 
         get submitHint() {
+            if (this.waktuHabis) {
+                return 'Waktu ujian telah habis. Klik untuk mengumpulkan lembar jawaban.';
+            }
             if (this.belumCount > 0) {
                 return 'Jawab ' + this.belumCount + ' soal lagi untuk mengumpulkan.';
             }
@@ -1998,18 +2062,54 @@ function examRunner($wire, config) {
             return 'Semua soal terjawab. Klik untuk mengumpulkan lembar jawaban.';
         },
 
-        async submitFinal() {
+        openConfirmSubmit() {
+            this.flushActiveTextInputs();
             if (!this.canSubmit) return;
-            if (this.pendingSync.length > 0) {
-                await this.flushQueue();
-            }
+            this.submitError = '';
+            this.showDaftarSoalMobile = false;
+            this.showConfirmSubmitModal = true;
+        },
+
+        async submitFinal() {
+            if (!this.canSubmit || this.isSubmitting) return;
+            this.isSubmitting = true;
+            this.submitError = '';
+
             try {
-                localStorage.removeItem(this.storageKey);
-                localStorage.removeItem(this.queueKey);
-            } catch (e) {}
-            const wire = this.getWire();
-            if (wire && typeof wire.submitUjianFinal === 'function') {
-                wire.submitUjianManual();
+                this.flushActiveTextInputs();
+
+                if (this._flushPromise || this.pendingSync.length > 0) {
+                    const synced = await this.flushQueue();
+                    if (!synced || this.pendingSync.length > 0) {
+                        this.submitError = 'Gagal mengirim seluruh jawaban ke server. Periksa koneksi internet Anda, lalu klik Kirim Jawaban lagi (jawaban lokal tetap aman).';
+                        return;
+                    }
+                }
+
+                const wire = this.getWire();
+                if (!wire || typeof wire.submitUjianManual !== 'function') {
+                    this.submitError = 'Koneksi ke halaman ujian belum siap. Silakan muat ulang halaman dan coba lagi.';
+                    return;
+                }
+
+                const res = await wire.submitUjianManual();
+                if (res && res.ok === true) {
+                    try {
+                        localStorage.removeItem(this.storageKey);
+                        localStorage.removeItem(this.queueKey);
+                    } catch (e) {}
+                    this.showConfirmSubmitModal = false;
+                } else {
+                    this.submitError = (res && res.message)
+                        ? res.message
+                        : 'Ujian belum dapat dikumpulkan. Silakan periksa kembali jawaban atau sisa waktu Anda.';
+                }
+            } catch (err) {
+                console.warn('Gagal mengumpulkan ujian:', err);
+                this.isOnline = false;
+                this.submitError = 'Koneksi ke server terputus saat mengumpulkan ujian. Jawaban Anda tetap tersimpan di perangkat, silakan coba kirim ulang.';
+            } finally {
+                this.isSubmitting = false;
             }
         }
     };

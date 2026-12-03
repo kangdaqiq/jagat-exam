@@ -388,5 +388,84 @@ class ExamRunnerTest extends TestCase
         $this->assertEquals(100.0, $sesiMurni->getTargetBobotObjektif());
         $this->assertEquals(0.0, $sesiMurni->getTargetBobotSubjektif());
     }
+
+    public function test_submit_ujian_manual_membaca_db_dan_mengembalikan_status_validasi(): void
+    {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 3, 8, 0, 0));
+
+        $runner = Livewire::test(ExamRunner::class, ['bankSoal' => $this->bankSoal]);
+        $runner->set('nama_peserta', 'Siswa Sync DB')->call('startExam');
+        $sesi = $runner->get('sesi');
+
+        // 1. Jika masih ada soal kosong, submitUjianManual mengembalikan ok=false dengan pesan
+        $runner->call('submitUjianManual')
+            ->assertReturned(function ($res) {
+                return is_array($res) && ($res['ok'] ?? true) === false && str_contains($res['message'] ?? '', 'belum tersimpan');
+            })
+            ->assertSet('is_submitted', false);
+
+        // 2. Simpan seluruh jawaban langsung di DB (simulasi renderless sync / snapshot in-memory tertinggal)
+        \App\Models\UjianJawaban::where('ujian_sesi_id', $sesi->id)
+            ->where('soal_id', $this->soal1->id)
+            ->update(['jawaban_pilihan' => json_encode('B')]);
+        \App\Models\UjianJawaban::where('ujian_sesi_id', $sesi->id)
+            ->where('soal_id', $this->soal2->id)
+            ->update(['jawaban_teks' => 'Nusantara']);
+
+        // Kosongkan in-memory userAnswers untuk membuktikan server tetap cek ke DB
+        $runner->set('userAnswers', []);
+
+        // Sebelum 50% waktu (baru 10 menit dari 60 menit), server menolak dengan pesan sisa waktu
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 3, 8, 10, 0));
+        $runner->call('submitUjianManual')
+            ->assertReturned(function ($res) {
+                return is_array($res) && ($res['ok'] ?? true) === false && str_contains($res['message'] ?? '', '50%');
+            })
+            ->assertSet('is_submitted', false);
+
+        // cekStatusSesiServer menyertakan remaining_seconds & min_submit_remaining dari server
+        $runner->call('cekStatusSesiServer')
+            ->assertReturned(function ($res) {
+                return is_array($res)
+                    && isset($res['remaining_seconds'], $res['min_submit_remaining'], $res['total_duration_seconds'])
+                    && $res['remaining_seconds'] === 3000
+                    && $res['min_submit_remaining'] === 1200;
+            });
+
+        // Setelah >= 50% waktu (31 menit), submitUjianManual berhasil walaupun in-memory userAnswers sempat kosong
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 3, 8, 31, 0));
+        $runner->call('submitUjianManual')
+            ->assertReturned(['ok' => true])
+            ->assertSet('is_submitted', true);
+
+        $this->assertEquals('selesai', $sesi->fresh()->status);
+        $this->assertEquals(100.0, (float) $sesi->fresh()->skor_total);
+
+        \Carbon\Carbon::setTestNow();
+    }
+
+    public function test_submit_ujian_manual_tetap_bisa_saat_waktu_habis_meski_ada_soal_kosong(): void
+    {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 3, 8, 0, 0));
+
+        $runner = Livewire::test(ExamRunner::class, ['bankSoal' => $this->bankSoal]);
+        $runner->set('nama_peserta', 'Siswa Timeout')->call('startExam');
+        $sesi = $runner->get('sesi');
+
+        // Hanya jawab soal 1, soal 2 dibiarkan kosong
+        $runner->call('pilihJawabanOpsi', 'B', $this->soal1->id);
+
+        // Waktu habis (lewat 60 menit)
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 3, 9, 1, 0));
+
+        $runner->call('submitUjianManual')
+            ->assertReturned(['ok' => true])
+            ->assertSet('is_submitted', true);
+
+        $this->assertEquals('selesai', $sesi->fresh()->status);
+        $this->assertEquals(75.0, (float) $sesi->fresh()->skor_total);
+
+        \Carbon\Carbon::setTestNow();
+    }
 }
 
