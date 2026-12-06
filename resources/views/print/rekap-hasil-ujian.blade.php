@@ -76,51 +76,85 @@
 
         /* HEADER DOKUMEN */
         .doc-header {
-            text-align: center;
-            border-bottom: 2px solid #111827;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            border-bottom: 2.5px double #111827;
             padding-bottom: 12px;
             margin-bottom: 16px;
         }
+        .doc-logo {
+            width: 58px;
+            flex-shrink: 0;
+        }
+        .doc-logo img {
+            width: 54px;
+            height: 54px;
+            object-fit: contain;
+        }
+        .doc-header-text {
+            flex: 1;
+            text-align: center;
+            padding-right: 58px;
+        }
         .doc-header h1 {
             font-family: 'Outfit', sans-serif;
-            font-size: 18px;
+            font-size: 17px;
             font-weight: 800;
             text-transform: uppercase;
-            letter-spacing: 0.5px;
-            margin-bottom: 4px;
+            letter-spacing: 0.4px;
+            color: #041F45;
+            margin-bottom: 2px;
         }
         .doc-header h2 {
-            font-size: 14px;
+            font-size: 13.5px;
             font-weight: 700;
-            color: #374151;
-            margin-bottom: 4px;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            color: #1f2937;
+            margin-bottom: 2px;
         }
-        .doc-header p {
-            font-size: 11px;
-            color: #6b7280;
+        .doc-header .school-name {
+            font-size: 12.5px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #374151;
         }
 
         /* META INFO */
         .meta-grid {
             display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 6px 20px;
+            grid-template-columns: repeat(3, 1fr);
             background: #f9fafb;
             border: 1px solid #e5e7eb;
             border-radius: 8px;
             padding: 10px 14px;
             margin-bottom: 16px;
-            font-size: 11px;
         }
         .meta-item {
             display: flex;
+            flex-direction: column;
+            gap: 2px;
+            padding: 0 12px;
+            border-right: 1px solid #e5e7eb;
+        }
+        .meta-item:first-child {
+            padding-left: 0;
+        }
+        .meta-item:last-child {
+            padding-right: 0;
+            border-right: none;
         }
         .meta-label {
-            width: 130px;
-            color: #4b5563;
-            font-weight: 600;
+            font-size: 9.5px;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            color: #6b7280;
+            font-weight: 700;
         }
         .meta-value {
+            font-size: 12px;
             font-weight: 700;
             color: #111827;
         }
@@ -238,36 +272,31 @@
     <div class="page">
         {{-- Header Dokumen --}}
         <div class="doc-header">
-            <h1>REKAPITULASI DAFTAR NILAI SISWA CBT</h1>
-            <h2>{{ $ujian->nama_ujian }}</h2>
-            <p>Sistem Ujian Berbasis Komputer &middot; Dokumen Rekap Resmi</p>
+            @if(!empty($meta['logo_url']))
+                <div class="doc-logo">
+                    <img src="{{ $meta['logo_url'] }}" alt="Logo Sekolah">
+                </div>
+            @endif
+            <div class="doc-header-text" @if(empty($meta['logo_url'])) style="padding-right:0;" @endif>
+                <h1>REKAPITULASI DAFTAR NILAI</h1>
+                <h2>{{ $ujian->getTipeLabel() }}</h2>
+                <div class="school-name">{{ $meta['nama_sekolah'] ?? 'SMKS ASSUNIYAH' }}</div>
+            </div>
         </div>
 
         {{-- Meta Info --}}
         <div class="meta-grid">
             <div class="meta-item">
-                <span class="meta-label">ID Ujian:</span>
+                <span class="meta-label">ID Ujian</span>
                 <span class="meta-value font-mono">{{ $ujian->exam_id }}</span>
             </div>
             <div class="meta-item">
-                <span class="meta-label">Mata Pelajaran:</span>
+                <span class="meta-label">Mata Pelajaran</span>
                 <span class="meta-value">{{ $ujian->mapel?->nama_mapel ?: '-' }}</span>
             </div>
             <div class="meta-item">
-                <span class="meta-label">Tipe Pelaksanaan:</span>
-                <span class="meta-value">{{ $ujian->getTipeLabel() }}</span>
-            </div>
-            <div class="meta-item">
-                <span class="meta-label">Rombel Kelas:</span>
+                <span class="meta-label">Rombel Kelas</span>
                 <span class="meta-value">{{ $ujian->kelas->pluck('nama_kelas')->join(', ') ?: '-' }}</span>
-            </div>
-            <div class="meta-item">
-                <span class="meta-label">Guru Pengawas:</span>
-                <span class="meta-value">{{ $ujian->guru?->name ?: '-' }}</span>
-            </div>
-            <div class="meta-item">
-                <span class="meta-label">Tanggal Pelaksanaan:</span>
-                <span class="meta-value">{{ $ujian->tanggal ? $ujian->tanggal->format('d F Y') : '-' }}</span>
             </div>
         </div>
 
@@ -359,20 +388,27 @@
         </table>
 
         {{-- Area Tanda Tangan --}}
+        @php
+            $kepalaNama = !empty($meta['kepala_sekolah']) ? $meta['kepala_sekolah'] : '( .................................... )';
+            $kepalaNip = !empty($meta['nip_kepala_sekolah']) ? $meta['nip_kepala_sekolah'] : '-';
+            $tempatLabel = !empty($meta['kota']) ? $meta['kota'] : ($meta['nama_sekolah'] ?? ($ujian->school_name ?: 'Tempat Pelaksanaan'));
+            $ketuaNama = !empty($meta['ketua_nama']) ? $meta['ketua_nama'] : '( .................................... )';
+            $ketuaNip = !empty($meta['ketua_nip']) ? $meta['ketua_nip'] : '-';
+        @endphp
         <div class="ttd-container">
             <div class="ttd-box">
                 <p>Mengetahui,</p>
                 <p>Kepala Sekolah</p>
                 <div class="ttd-space"></div>
-                <p style="font-weight:700; text-decoration: underline;">( .................................... )</p>
-                <p>NIP. ................................</p>
+                <p style="font-weight:700; text-decoration: underline;">{{ $kepalaNama }}</p>
+                <p>NIP. {{ $kepalaNip }}</p>
             </div>
             <div class="ttd-box">
-                <p>{{ $ujian->school_name ?: 'Tempat Pelaksanaan' }}, {{ now()->format('d M Y') }}</p>
-                <p>Guru Pengawas / Pengampu,</p>
+                <p>{{ $tempatLabel }}, {{ now()->translatedFormat('d F Y') }}</p>
+                <p>Ketua Panitia,</p>
                 <div class="ttd-space"></div>
-                <p style="font-weight:700; text-decoration: underline;">{{ $ujian->guru?->name ?: '( .................................... )' }}</p>
-                <p>NIP. {{ $ujian->guru?->nip ?: '................................' }}</p>
+                <p style="font-weight:700; text-decoration: underline;">{{ $ketuaNama }}</p>
+                <p>NIP. {{ $ketuaNip }}</p>
             </div>
         </div>
     </div>

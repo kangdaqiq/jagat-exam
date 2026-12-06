@@ -332,9 +332,22 @@ class HasilUjianController extends Controller
             ->orderBy('siswas.nama', 'asc')
             ->get();
 
+        $ketua = \App\Models\Setting::getKetuaUjianFor($ujian->tipe_ujian);
+        $meta = [
+            'nama_sekolah' => \App\Models\Setting::get('nama_sekolah', 'SMKS ASSUNIYAH'),
+            'kota' => \App\Models\Setting::get('kota_kabupaten', ''),
+            'kepala_sekolah' => \App\Models\Setting::get('kepala_sekolah', ''),
+            'nip_kepala_sekolah' => \App\Models\Setting::get('nip_kepala_sekolah', ''),
+            'logo_url' => \App\Models\Setting::getLogoSekolahUrl(),
+            'ketua_nama' => $ketua['nama'],
+            'ketua_nip' => $ketua['nip'],
+            'ketua_label' => $ketua['label'],
+        ];
+
         return view('print.rekap-hasil-ujian', [
             'ujian' => $ujian,
             'pesertas' => $pesertas,
+            'meta' => $meta,
         ]);
     }
 
@@ -411,6 +424,8 @@ class HasilUjianController extends Controller
             $selesaiCollection = $pesertas->where('status', 'SELESAI');
             $scored = $selesaiCollection->filter(fn ($p) => $p->nilai !== null);
 
+            $ketua = \App\Models\Setting::getKetuaUjianFor($ujian->tipe_ujian);
+
             return [
                 'ujian' => $ujian,
                 'pesertas' => $pesertas,
@@ -419,6 +434,7 @@ class HasilUjianController extends Controller
                 'rata_rata' => $scored->isNotEmpty() ? round((float) $scored->avg('nilai'), 2) : null,
                 'nilai_terendah' => $scored->isNotEmpty() ? (float) $scored->min('nilai') : null,
                 'nilai_tertinggi' => $scored->isNotEmpty() ? (float) $scored->max('nilai') : null,
+                'ketua' => $ketua,
             ];
         });
 
@@ -444,12 +460,18 @@ class HasilUjianController extends Controller
             $mode = 'detail';
         }
 
+        $firstTipe = $items->first()['ujian']->tipe_ujian ?? null;
+        $ketuaUmum = \App\Models\Setting::getKetuaUjianFor($firstTipe);
+
         $meta = [
             'nama_sekolah' => \App\Models\Setting::get('nama_sekolah', 'SMKS ASSUNIYAH'),
             'kota' => \App\Models\Setting::get('kota_kabupaten', ''),
             'kepala_sekolah' => \App\Models\Setting::get('kepala_sekolah', ''),
             'nip_kepala_sekolah' => \App\Models\Setting::get('nip_kepala_sekolah', ''),
             'logo_url' => \App\Models\Setting::getLogoSekolahUrl(),
+            'ketua_nama' => $ketuaUmum['nama'],
+            'ketua_nip' => $ketuaUmum['nip'],
+            'ketua_label' => $ketuaUmum['label'],
         ];
 
         $backUrl = $user->isGuru() ? url('/guru/hasil-ujians') : url('/admin/hasil-ujians');
