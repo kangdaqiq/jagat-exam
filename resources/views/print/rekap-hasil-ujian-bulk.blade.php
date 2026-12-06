@@ -246,25 +246,25 @@
         }
 
         /* TABEL */
-        table {
+        .data-table {
             width: 100%;
             border-collapse: collapse;
-            margin-bottom: 20px;
+            margin-bottom: 12px;
         }
-        thead {
+        .data-table thead {
             display: table-header-group;
         }
-        tr {
+        .data-table tr {
             page-break-inside: avoid;
             break-inside: avoid;
         }
-        th, td {
+        .data-table th, .data-table td {
             border: 1px solid #d1d5db;
             padding: 6px 8px;
             text-align: left;
             font-size: 11px;
         }
-        th {
+        .data-table th {
             background-color: #f3f4f6;
             font-size: 10px;
             font-weight: 700;
@@ -272,8 +272,23 @@
             letter-spacing: 0.3px;
             color: #1f2937;
         }
-        tbody tr:nth-child(even) {
+        .data-table tbody tr:nth-child(even) {
             background-color: #fafafa;
+        }
+        .print-sheet {
+            width: 100%;
+            border-collapse: collapse;
+            border: none;
+        }
+        .print-sheet > thead > tr > td,
+        .print-sheet > tbody > tr > td,
+        .print-sheet > tfoot > tr > td {
+            border: none;
+            padding: 0;
+            background: transparent;
+        }
+        .print-sheet-margin {
+            display: none;
         }
         .text-center {
             text-align: center;
@@ -314,7 +329,7 @@
 
         @page {
             size: A4 portrait;
-            margin: 12mm 14mm;
+            margin: 0;
         }
 
         @media print {
@@ -327,10 +342,14 @@
             .page {
                 box-shadow: none;
                 border-radius: 0;
-                padding: 0;
+                padding: 0 14mm;
                 margin: 0;
                 max-width: 100%;
                 min-height: auto;
+            }
+            .print-sheet-margin {
+                display: block;
+                height: 12mm;
             }
             .no-print {
                 display: none !important;
@@ -403,6 +422,9 @@
                 $overallAvg = $avgValues->isNotEmpty() ? round((float) $avgValues->avg(), 1) : null;
             @endphp
             <div class="page {{ $showDetail ? 'page-break' : '' }}">
+                <table class="print-sheet">
+                    <thead><tr><td><div class="print-sheet-margin"></div></td></tr></thead>
+                    <tbody><tr><td>
                 @php
                     $uniqueTipes = $items->map(fn ($it) => $it['ujian']->getTipeLabel())->unique()->values();
                     $ringkasanTipeLabel = $uniqueTipes->count() === 1 ? $uniqueTipes->first() : $uniqueTipes->join(' / ');
@@ -437,7 +459,7 @@
                     </div>
                 </div>
 
-                <table>
+                <table class="data-table">
                     <thead>
                         <tr>
                             <th style="width: 30px;" class="text-center">No</th>
@@ -479,6 +501,9 @@
                         @endforeach
                     </tbody>
                 </table>
+                    </td></tr></tbody>
+                    <tfoot><tr><td><div class="print-sheet-margin"></div></td></tr></tfoot>
+                </table>
             </div>
         @endif
 
@@ -491,6 +516,9 @@
                     $isLastItem = ($itemIndex === $totalUjian - 1);
                 @endphp
                 <div class="page {{ !$isLastItem ? 'page-break' : '' }}">
+                    <table class="print-sheet">
+                        <thead><tr><td><div class="print-sheet-margin"></div></td></tr></thead>
+                        <tbody><tr><td>
                     <div class="doc-header">
                         <div class="doc-logo">
                             <img src="{{ $meta['logo_url'] }}" alt="Logo Sekolah">
@@ -538,7 +566,7 @@
                         </div>
                     </div>
 
-                    <table>
+                    <table class="data-table">
                         <thead>
                             <tr>
                                 <th style="width: 32px;" class="text-center">No</th>
@@ -592,6 +620,9 @@
                                 </tr>
                             @endforelse
                         </tbody>
+                    </table>
+                        </td></tr></tbody>
+                        <tfoot><tr><td><div class="print-sheet-margin"></div></td></tr></tfoot>
                     </table>
                 </div>
             @endforeach

@@ -188,22 +188,44 @@
         }
 
         /* TABEL NILAI */
-        table {
+        .data-table {
             width: 100%;
             border-collapse: collapse;
-            margin-bottom: 24px;
+            margin-bottom: 12px;
         }
-        th, td {
+        .data-table thead {
+            display: table-header-group;
+        }
+        .data-table tr {
+            page-break-inside: avoid;
+            break-inside: avoid;
+        }
+        .data-table th, .data-table td {
             border: 1px solid #d1d5db;
             padding: 7px 10px;
             text-align: left;
         }
-        th {
+        .data-table th {
             background-color: #f3f4f6;
             font-size: 11px;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.3px;
+        }
+        .print-sheet {
+            width: 100%;
+            border-collapse: collapse;
+            border: none;
+        }
+        .print-sheet > thead > tr > td,
+        .print-sheet > tbody > tr > td,
+        .print-sheet > tfoot > tr > td {
+            border: none;
+            padding: 0;
+            background: transparent;
+        }
+        .print-sheet-margin {
+            display: none;
         }
         .text-center {
             text-align: center;
@@ -231,15 +253,27 @@
             height: 60px;
         }
 
+        @page {
+            size: A4 portrait;
+            margin: 0;
+        }
+
         @media print {
             body {
                 background: white;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
             }
             .page {
                 box-shadow: none;
-                padding: 0;
+                padding: 0 14mm;
                 margin: 0;
                 max-width: 100%;
+                min-height: auto;
+            }
+            .print-sheet-margin {
+                display: block;
+                height: 12mm;
             }
             .no-print {
                 display: none !important;
@@ -270,6 +304,9 @@
 
     {{-- Kertas A4 --}}
     <div class="page">
+        <table class="print-sheet">
+            <thead><tr><td><div class="print-sheet-margin"></div></td></tr></thead>
+            <tbody><tr><td>
         {{-- Header Dokumen --}}
         <div class="doc-header">
             @if(!empty($meta['logo_url']))
@@ -331,7 +368,7 @@
         </div>
 
         {{-- Tabel Siswa --}}
-        <table>
+        <table class="data-table">
             <thead>
                 <tr>
                     <th style="width: 35px;" class="text-center">No</th>
@@ -385,6 +422,9 @@
                     </tr>
                 @endforelse
             </tbody>
+        </table>
+            </td></tr></tbody>
+            <tfoot><tr><td><div class="print-sheet-margin"></div></td></tr></tfoot>
         </table>
     </div>
 
