@@ -343,10 +343,6 @@
         $totalUjian = $items->count();
         $showSummary = in_array($mode, ['ringkasan', 'semua'], true);
         $showDetail = in_array($mode, ['detail', 'semua'], true);
-
-        $kepalaSekolahNama = !empty($meta['kepala_sekolah']) ? $meta['kepala_sekolah'] : '( .................................... )';
-        $kepalaSekolahNip = !empty($meta['nip_kepala_sekolah']) ? $meta['nip_kepala_sekolah'] : '................................';
-        $tempatTanggal = (!empty($meta['kota']) ? $meta['kota'] : ($meta['nama_sekolah'] ?: 'Tempat Pelaksanaan')) . ', ' . now()->translatedFormat('d F Y');
     @endphp
 
     {{-- Top Action Bar (Hidden on Print) --}}
@@ -483,23 +479,6 @@
                         @endforeach
                     </tbody>
                 </table>
-
-                <div class="ttd-container">
-                    <div class="ttd-box">
-                        <p>Mengetahui,</p>
-                        <p>Kepala Sekolah</p>
-                        <div class="ttd-space"></div>
-                        <p style="font-weight:700; text-decoration: underline;">{{ $kepalaSekolahNama }}</p>
-                        <p>NIP. {{ $kepalaSekolahNip }}</p>
-                    </div>
-                    <div class="ttd-box">
-                        <p>{{ $tempatTanggal }}</p>
-                        <p>Ketua Panitia,</p>
-                        <div class="ttd-space"></div>
-                        <p style="font-weight:700; text-decoration: underline;">{{ !empty($meta['ketua_nama']) ? $meta['ketua_nama'] : '( .................................... )' }}</p>
-                        <p>NIP. {{ !empty($meta['ketua_nip']) ? $meta['ketua_nip'] : '-' }}</p>
-                    </div>
-                </div>
             </div>
         @endif
 
@@ -614,28 +593,6 @@
                             @endforelse
                         </tbody>
                     </table>
-
-                    @php
-                        $ketuaItem = $item['ketua'] ?? null;
-                        $ketuaNama = $ketuaItem['nama'] ?? ($meta['ketua_nama'] ?? '');
-                        $ketuaNip = $ketuaItem['nip'] ?? ($meta['ketua_nip'] ?? '-');
-                    @endphp
-                    <div class="ttd-container">
-                        <div class="ttd-box">
-                            <p>Mengetahui,</p>
-                            <p>Kepala Sekolah</p>
-                            <div class="ttd-space"></div>
-                            <p style="font-weight:700; text-decoration: underline;">{{ $kepalaSekolahNama }}</p>
-                            <p>NIP. {{ $kepalaSekolahNip }}</p>
-                        </div>
-                        <div class="ttd-box">
-                            <p>{{ $tempatTanggal }}</p>
-                            <p>Ketua Panitia,</p>
-                            <div class="ttd-space"></div>
-                            <p style="font-weight:700; text-decoration: underline;">{{ !empty($ketuaNama) ? $ketuaNama : '( .................................... )' }}</p>
-                            <p>NIP. {{ !empty($ketuaNip) ? $ketuaNip : '-' }}</p>
-                        </div>
-                    </div>
                 </div>
             @endforeach
         @endif

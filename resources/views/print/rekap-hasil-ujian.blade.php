@@ -386,31 +386,6 @@
                 @endforelse
             </tbody>
         </table>
-
-        {{-- Area Tanda Tangan --}}
-        @php
-            $kepalaNama = !empty($meta['kepala_sekolah']) ? $meta['kepala_sekolah'] : '( .................................... )';
-            $kepalaNip = !empty($meta['nip_kepala_sekolah']) ? $meta['nip_kepala_sekolah'] : '-';
-            $tempatLabel = !empty($meta['kota']) ? $meta['kota'] : ($meta['nama_sekolah'] ?? ($ujian->school_name ?: 'Tempat Pelaksanaan'));
-            $ketuaNama = !empty($meta['ketua_nama']) ? $meta['ketua_nama'] : '( .................................... )';
-            $ketuaNip = !empty($meta['ketua_nip']) ? $meta['ketua_nip'] : '-';
-        @endphp
-        <div class="ttd-container">
-            <div class="ttd-box">
-                <p>Mengetahui,</p>
-                <p>Kepala Sekolah</p>
-                <div class="ttd-space"></div>
-                <p style="font-weight:700; text-decoration: underline;">{{ $kepalaNama }}</p>
-                <p>NIP. {{ $kepalaNip }}</p>
-            </div>
-            <div class="ttd-box">
-                <p>{{ $tempatLabel }}, {{ now()->translatedFormat('d F Y') }}</p>
-                <p>Ketua Panitia,</p>
-                <div class="ttd-space"></div>
-                <p style="font-weight:700; text-decoration: underline;">{{ $ketuaNama }}</p>
-                <p>NIP. {{ $ketuaNip }}</p>
-            </div>
-        </div>
     </div>
 
     {{-- Auto trigger print dialog --}}
