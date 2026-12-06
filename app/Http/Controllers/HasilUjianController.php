@@ -339,6 +339,196 @@ class HasilUjianController extends Controller
     }
 
     /**
+     * Ambil daftar ujian dan data peserta/statistik untuk cetak atau export rekap nilai massal.
+     *
+     * @return array{items: \Illuminate\Support\Collection, queryParams: array<string, mixed>, user: \App\Models\User}
+     */
+    protected function resolveBulkRekapData(Request $request): array
+    {
+        $user = auth()->user();
+        if (!$user || (!$user->isAdmin() && !$user->isGuru())) {
+            abort(403, 'Akses tidak diizinkan.');
+        }
+
+        $query = HasilUjian::query()
+            ->forUser($user)
+            ->with(['mapel', 'bankSoal', 'guru', 'kelas']);
+
+        $queryParams = [];
+        $hasExplicitFilter = false;
+        $selectedIds = [];
+
+        if ($request->filled('batch')) {
+            $batchKey = (string) $request->input('batch');
+            $hasExplicitFilter = true;
+            $selectedIds = array_values(array_unique(array_filter(
+                array_map('intval', (array) $request->session()->get("rekap_bulk_ids_{$batchKey}", []))
+            )));
+            $queryParams['batch'] = $batchKey;
+        } elseif ($request->filled('ids')) {
+            $hasExplicitFilter = true;
+            $rawIds = is_array($request->input('ids'))
+                ? $request->input('ids')
+                : explode(',', (string) $request->input('ids'));
+            $selectedIds = array_values(array_unique(array_filter(array_map('intval', $rawIds))));
+            $queryParams['ids'] = implode(',', $selectedIds);
+        } elseif ($request->boolean('all')) {
+            $queryParams['all'] = 1;
+        }
+
+        if ($hasExplicitFilter) {
+            if (empty($selectedIds)) {
+                return [
+                    'items' => collect(),
+                    'queryParams' => $queryParams,
+                    'user' => $user,
+                ];
+            }
+            $query->whereIn('id', $selectedIds);
+        }
+
+        $ujians = $query->orderByDesc('created_at')->get();
+
+        if ($ujians->isEmpty()) {
+            return [
+                'items' => collect(),
+                'queryParams' => $queryParams,
+                'user' => $user,
+            ];
+        }
+
+        $pesertasByUjian = \App\Models\UjianPeserta::query()
+            ->whereIn('ujian_pesertas.ujian_id', $ujians->pluck('id'))
+            ->with(['siswa.kelas', 'user', 'ujianSesi'])
+            ->join('siswas', 'ujian_pesertas.siswa_id', '=', 'siswas.id')
+            ->select('ujian_pesertas.*')
+            ->orderBy('siswas.nama', 'asc')
+            ->get()
+            ->groupBy('ujian_id');
+
+        $items = $ujians->map(function (HasilUjian $ujian) use ($pesertasByUjian) {
+            $pesertas = $pesertasByUjian->get($ujian->id, collect());
+            $selesaiCollection = $pesertas->where('status', 'SELESAI');
+            $scored = $selesaiCollection->filter(fn ($p) => $p->nilai !== null);
+
+            return [
+                'ujian' => $ujian,
+                'pesertas' => $pesertas,
+                'total_peserta' => $pesertas->count(),
+                'selesai' => $selesaiCollection->count(),
+                'rata_rata' => $scored->isNotEmpty() ? round((float) $scored->avg('nilai'), 2) : null,
+                'nilai_terendah' => $scored->isNotEmpty() ? (float) $scored->min('nilai') : null,
+                'nilai_tertinggi' => $scored->isNotEmpty() ? (float) $scored->max('nilai') : null,
+            ];
+        });
+
+        return [
+            'items' => $items,
+            'queryParams' => $queryParams,
+            'user' => $user,
+        ];
+    }
+
+    /**
+     * Tampilan cetak resmi A4 rekap nilai massal (multi-ujian / pilih semua).
+     */
+    public function printBulk(Request $request)
+    {
+        $resolved = $this->resolveBulkRekapData($request);
+        $items = $resolved['items'];
+        $user = $resolved['user'];
+        $queryParams = $resolved['queryParams'];
+
+        $mode = (string) $request->input('mode', 'detail');
+        if (!in_array($mode, ['detail', 'ringkasan', 'semua'], true)) {
+            $mode = 'detail';
+        }
+
+        $meta = [
+            'nama_sekolah' => \App\Models\Setting::get('nama_sekolah', 'SMKS ASSUNIYAH'),
+            'kota' => \App\Models\Setting::get('kota_kabupaten', ''),
+            'kepala_sekolah' => \App\Models\Setting::get('kepala_sekolah', ''),
+            'nip_kepala_sekolah' => \App\Models\Setting::get('nip_kepala_sekolah', ''),
+            'logo_url' => \App\Models\Setting::getLogoSekolahUrl(),
+        ];
+
+        $backUrl = $user->isGuru() ? url('/guru/hasil-ujians') : url('/admin/hasil-ujians');
+
+        return view('print.rekap-hasil-ujian-bulk', [
+            'items' => $items,
+            'mode' => $mode,
+            'meta' => $meta,
+            'queryParams' => $queryParams,
+            'backUrl' => $backUrl,
+        ]);
+    }
+
+    /**
+     * Download CSV gabungan rekap nilai dari ujian terpilih (kompatibel Microsoft Excel).
+     */
+    public function exportCsvBulk(Request $request)
+    {
+        $resolved = $this->resolveBulkRekapData($request);
+        $items = $resolved['items'];
+
+        $filename = 'rekap_nilai_gabungan_' . now()->format('Ymd_His') . '.csv';
+
+        return response()->streamDownload(function () use ($items) {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF) . chr(0xBB) . chr(0xBF));
+
+            fputcsv($handle, [
+                'Exam ID',
+                'Nama Ujian',
+                'Mata Pelajaran',
+                'Tipe Asesmen',
+                'Tanggal',
+                'No',
+                'NIS',
+                'Nama Lengkap Siswa',
+                'Kelas / Rombel',
+                'Status Ujian',
+                'Waktu Mulai',
+                'Waktu Selesai',
+                'Nilai Akhir',
+                'Status Integritas',
+                'Catatan Pengawas',
+            ]);
+
+            foreach ($items as $item) {
+                $ujian = $item['ujian'];
+                foreach ($item['pesertas'] as $index => $p) {
+                    $statusIntegritas = $p->is_curang
+                        ? 'CURANG'
+                        : ((($p->ujianSesi?->jumlah_pelanggaran ?? 0) > 0) ? "{$p->ujianSesi->jumlah_pelanggaran}x Pindah Tab" : 'Aman');
+
+                    fputcsv($handle, [
+                        $ujian->exam_id ?: '-',
+                        $ujian->nama_ujian ?: '-',
+                        $ujian->mapel?->nama_mapel ?: '-',
+                        $ujian->getTipeLabel(),
+                        $ujian->tanggal ? $ujian->tanggal->format('Y-m-d') : '-',
+                        $index + 1,
+                        $p->siswa?->nis ?: '-',
+                        $p->siswa?->nama ?: ($p->user?->name ?: '-'),
+                        $p->siswa?->kelas?->nama_kelas ?: '-',
+                        $p->status,
+                        $p->waktu_mulai ? $p->waktu_mulai->format('Y-m-d H:i:s') : '-',
+                        $p->waktu_selesai ? $p->waktu_selesai->format('Y-m-d H:i:s') : '-',
+                        $p->nilai !== null ? (float) $p->nilai : 0,
+                        $statusIntegritas,
+                        $p->catatan_curang ?: '-',
+                    ]);
+                }
+            }
+
+            fclose($handle);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    /**
      * Cetak Daftar Hadir Peserta Ujian per Ruangan (A4) - Sebelum Ujian Dimulai
      */
     public function cetakDaftarHadir(Request $request)

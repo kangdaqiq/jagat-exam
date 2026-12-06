@@ -6,10 +6,14 @@ use App\Filament\Resources\HasilUjians\Pages\ViewHasilUjian;
 use App\Models\HasilUjian;
 use App\Models\Ujian;
 use Filament\Actions\Action;
+use Filament\Actions\BulkAction;
+use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 class HasilUjianTable
 {
@@ -176,6 +180,75 @@ class HasilUjianTable
                     ->color('gray')
                     ->url(fn (HasilUjian $record): string => route('hasil-ujian.print', $record->id))
                     ->openUrlInNewTab(true),
+            ])
+            ->selectable()
+            ->selectCurrentPageOnly(false)
+            ->toolbarActions([
+                BulkAction::make('cetakRekapNilai')
+                    ->label('Cetak Rekap Nilai')
+                    ->icon(Heroicon::OutlinedPrinter)
+                    ->color('primary')
+                    ->deselectRecordsAfterCompletion()
+                    ->action(function (Collection $records) {
+                        $ids = $records->pluck('id')
+                            ->map(fn ($id) => (int) $id)
+                            ->filter()
+                            ->unique()
+                            ->values()
+                            ->all();
+
+                        if (empty($ids)) {
+                            Notification::make()
+                                ->title('Belum Ada Ujian Dipilih')
+                                ->body('Silakan centang minimal satu ujian terlebih dahulu.')
+                                ->warning()
+                                ->send();
+                            return;
+                        }
+
+                        if (count($ids) > 150) {
+                            $batchKey = Str::random(16);
+                            session()->put("rekap_bulk_ids_{$batchKey}", $ids);
+                            return redirect()->route('hasil-ujian.print-bulk', ['batch' => $batchKey]);
+                        }
+
+                        return redirect()->route('hasil-ujian.print-bulk', [
+                            'ids' => implode(',', $ids),
+                        ]);
+                    }),
+
+                BulkAction::make('exportCsvBulk')
+                    ->label('Export CSV Terpilih')
+                    ->icon(Heroicon::OutlinedArrowDownTray)
+                    ->color('success')
+                    ->deselectRecordsAfterCompletion()
+                    ->action(function (Collection $records) {
+                        $ids = $records->pluck('id')
+                            ->map(fn ($id) => (int) $id)
+                            ->filter()
+                            ->unique()
+                            ->values()
+                            ->all();
+
+                        if (empty($ids)) {
+                            Notification::make()
+                                ->title('Belum Ada Ujian Dipilih')
+                                ->body('Silakan centang minimal satu ujian terlebih dahulu.')
+                                ->warning()
+                                ->send();
+                            return;
+                        }
+
+                        if (count($ids) > 150) {
+                            $batchKey = Str::random(16);
+                            session()->put("rekap_bulk_ids_{$batchKey}", $ids);
+                            return redirect()->route('hasil-ujian.export-csv-bulk', ['batch' => $batchKey]);
+                        }
+
+                        return redirect()->route('hasil-ujian.export-csv-bulk', [
+                            'ids' => implode(',', $ids),
+                        ]);
+                    }),
             ])
             ->emptyStateHeading('Belum Ada Hasil Ujian')
             ->emptyStateDescription('Hasil nilai siswa akan otomatis masuk dan terekap di sini begitu siswa menyelesaikan pengerjaan ujian.');
